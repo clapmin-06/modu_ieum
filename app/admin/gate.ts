@@ -35,3 +35,9 @@ export function reviewerName(env: Env = process.env) {
   const name = env.MODUIEUM_ADMIN_NAME?.trim();
   return name && name.length <= 60 ? name : null;
 }
+
+/** The Kakao map key is registered for "localhost" only, so IP-literal loopback visits are sent there. */
+export function localhostRedirect(host: string | null | undefined, path: string) {
+  const match = (host ?? "").trim().match(/^(?:127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/);
+  return match ? "http://localhost" + (match[1] ? ":" + match[1] : "") + path : null;
+}

@@ -6,7 +6,10 @@ const config: NextConfig = {
     return [{source:"/:path*",headers:[
       {key:"X-Content-Type-Options",value:"nosniff"},
       {key:"Referrer-Policy",value:"strict-origin-when-cross-origin"},
-    ]}];
+    ]},
+    // Local admin runs on http://localhost, so the Kakao SDK would fetch its main script over plain HTTP,
+    // which some networks intercept. Ask the browser to use HTTPS for those requests (localhost is exempt).
+    {source:"/admin/:path*",headers:[{key:"Content-Security-Policy",value:"upgrade-insecure-requests"}]}];
   },
   outputFileTracingIncludes: {
     "/api/places": ["./data/phase1/sinchon-expansion/phase9/phase9_accessibility_evidence.json"],

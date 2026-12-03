@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adminAllowed, reviewerName, sameOriginRequest } from "../app/admin/gate.ts";
+import { adminAllowed, localhostRedirect, reviewerName, sameOriginRequest } from "../app/admin/gate.ts";
 
 const on = { MODUIEUM_ADMIN: "1" };
 const headers = (values) => ({ get: (name) => values[name.toLowerCase()] ?? null });
@@ -36,4 +36,12 @@ test("reviewer name is required and bounded", () => {
   assert.equal(reviewerName({ MODUIEUM_ADMIN_NAME: "  " }), null);
   assert.equal(reviewerName({ MODUIEUM_ADMIN_NAME: "x".repeat(61) }), null);
   assert.equal(reviewerName({ MODUIEUM_ADMIN_NAME: " Kim " }), "Kim");
+});
+
+test("IP-literal loopback visits are sent to localhost, which the map key accepts", () => {
+  assert.equal(localhostRedirect("127.0.0.1:3000", "/admin/entry"), "http://localhost:3000/admin/entry");
+  assert.equal(localhostRedirect("[::1]:3000", "/admin"), "http://localhost:3000/admin");
+  assert.equal(localhostRedirect("127.0.0.1", "/admin"), "http://localhost/admin");
+  for (const host of ["localhost:3000", "192.168.0.5:3000", "127.0.0.1.evil.com", "127.0.0.1:3000@evil.com", "", null])
+    assert.equal(localhostRedirect(host, "/admin"), null, String(host));
 });

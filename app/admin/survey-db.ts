@@ -3,15 +3,16 @@ export const surveyTables = {
   sites: { table: "moduieum_survey_sites", id: "site_id" },
   nodes: { table: "moduieum_survey_nodes", id: "node_id" },
   edges: { table: "moduieum_survey_edges", id: "edge_id" },
-  observations: { table: "moduieum_survey_observations", id: "observation_id" },
 } as const;
 export type SurveyTarget = keyof typeof surveyTables;
 export type Decision = "verified" | "rejected";
 export type Row = Record<string, unknown>;
 
 export class AdminError extends Error {
-  constructor(message: string, readonly status = 500) {
+  readonly status: number;
+  constructor(message: string, status = 500) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -130,14 +131,14 @@ export async function restore(target: SurveyTarget, id: number, reviewer: string
 type Haversine = { latitude: number; longitude: number };
 export type SurveyIndex = {
   sites: { site_id: number; name: string; verification_status: string }[];
-  nodes: { node_id: number; site_id: number; kind: string; name: string | null; level: string; verification_status: string }[];
+  nodes: { node_id: number; site_id: number; kind: string; name: string | null; level: string; latitude: number; longitude: number; verification_status: string }[];
   edges: { edge_id: number; site_id: number; kind: string; from_node_id: number; to_node_id: number; verification_status: string }[];
 };
 
 export async function surveyIndex(): Promise<SurveyIndex> {
   const [sites, nodes, edges] = await Promise.all([
     rest<SurveyIndex["sites"]>(surveyTables.sites.table, { select: "site_id,name,verification_status", order: "site_id.asc", limit: "1000" }),
-    rest<SurveyIndex["nodes"]>(surveyTables.nodes.table, { select: "node_id,site_id,kind,name,level,verification_status", order: "node_id.asc", limit: "1000" }),
+    rest<SurveyIndex["nodes"]>(surveyTables.nodes.table, { select: "node_id,site_id,kind,name,level,latitude,longitude,verification_status", order: "node_id.asc", limit: "1000" }),
     rest<SurveyIndex["edges"]>(surveyTables.edges.table, { select: "edge_id,site_id,kind,from_node_id,to_node_id,verification_status", order: "edge_id.asc", limit: "1000" }),
   ]);
   return { sites, nodes, edges };
@@ -189,13 +190,145 @@ export async function createEdge(input: {
   return created;
 }
 
-export async function createObservation(row: { site_id: number; target_type: "site" | "node" | "edge"; target_id: number } & Record<string, unknown>, observer: string) {
-  await mustExist("sites", row.site_id, "조사 장소", "site_id");
-  if (row.target_type === "site") {
-    if (row.target_id !== row.site_id) throw new AdminError("장소 대상은 선택한 조사 장소여야 합니다.", 400);
-  } else {
-    const target = await mustExist(row.target_type === "node" ? "nodes" : "edges", row.target_id, "대상", "site_id");
-    if (Number(target.site_id) !== row.site_id) throw new AdminError("대상이 선택한 조사 장소에 속해 있지 않습니다.", 400);
+// ---- photos (private Storage bucket "survey-photos"), attached directly to a site, node or edge ----
+const BUCKET = "survey-photos";
+const SIGNED_URL_SECONDS = 600;
+export type PhotoTarget = "site" | "node" | "edge";
+const photoTargets = {
+  site: { group: "sites", column: "site_id", label: "조사 장소" },
+  node: { group: "nodes", column: "node_id", label: "노드" },
+  edge: { group: "edges", column: "edge_id", label: "구간" },
+} as const;
+export const isPhotoTarget = (value: unknown): value is PhotoTarget => typeof value === "string" && Object.hasOwn(photoTargets, value);
+export type Photo = { id: number; url: string | null };
+
+async function storage(path: string, init: { method: string; body?: BodyInit; headers?: Record<string, string> }) {
+  const { endpoint, key } = connection();
+  const headers: Record<string, string> = { apikey: key, ...init.headers };
+  if (key.startsWith("eyJ")) headers.Authorization = "Bearer " + key;
+  return fetch(new URL("/storage/v1/" + path, endpoint), {
+    method: init.method, headers, body: init.body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30_000),
+  });
+}
+
+export async function uploadPhoto(target: PhotoTarget, id: number, photo: { data: Uint8Array; sha256: string }, maxPhotos: number) {
+  const { group, column, label } = photoTargets[target];
+  const owner = await mustExist(group, id, label, "verification_status");
+  if (owner.verification_status === "rejected") throw new AdminError("반려된 항목에는 사진을 추가할 수 없습니다.", 409);
+  const existing = await rest<Row[]>("moduieum_survey_photos", { select: "sha256", [column]: "eq." + id, limit: "100" });
+  if (existing.some(row => row.sha256 === photo.sha256)) throw new AdminError("이미 올린 사진입니다.", 409);
+  if (existing.length >= maxPhotos) throw new AdminError(label + " 하나에는 사진을 " + maxPhotos + "장까지 올릴 수 있습니다.", 409);
+  const path = target + "-" + id + "/" + photo.sha256 + ".jpg";
+  const res = await storage("object/" + BUCKET + "/" + path, {
+    method: "POST", headers: { "Content-Type": "image/jpeg", "x-upsert": "false" },
+    body: new Blob([new Uint8Array(photo.data)], { type: "image/jpeg" }),
+  });
+  if (!res.ok) {
+    if (res.status === 404 || /bucket/i.test(await res.text().catch(() => "")))
+      throw new AdminError("사진 저장소(survey-photos)가 없습니다. 사진 마이그레이션을 적용했는지 확인해 주세요.", 503);
+    throw new AdminError("사진을 저장하지 못했습니다 (HTTP " + res.status + ").", 502);
   }
-  return insert("observations", { ...row, observed_by: observer });
+  try {
+    const rows = await rest<Row[]>("moduieum_survey_photos", {}, { method: "POST", body: {
+      [column]: id, storage_path: path, location_stripped: true, byte_size: photo.data.length, sha256: photo.sha256 } });
+    return rows[0];
+  } catch {
+    await storage("object/" + BUCKET + "/" + path, { method: "DELETE" }).catch(() => undefined); // best-effort cleanup
+    throw new AdminError("사진 정보를 기록하지 못해 업로드를 취소했습니다. 마이그레이션 적용 여부를 확인해 주세요.", 502);
+  }
+}
+
+async function signPaths(paths: string[]) {
+  const urls = new Map<string, string | null>();
+  if (!paths.length) return urls;
+  const { endpoint } = connection();
+  const res = await storage("object/sign/" + BUCKET, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS, paths }),
+  });
+  if (!res.ok) throw new AdminError("사진 링크를 만들지 못했습니다 (HTTP " + res.status + ").", 502);
+  for (const item of (await res.json()) as { path?: string; signedURL?: string | null }[])
+    if (item.path) urls.set(item.path, item.signedURL ? new URL("/storage/v1" + item.signedURL, endpoint).toString() : null);
+  return urls;
+}
+
+/** Photos for the approval screen, keyed "site:3", "node:12", "edge:7", each with a short-lived link. */
+export async function loadPhotos(): Promise<Record<string, Photo[]>> {
+  const photos = await rest<{ photo_id: number; site_id: number | null; node_id: number | null; edge_id: number | null; storage_path: string }[]>(
+    "moduieum_survey_photos", { select: "photo_id,site_id,node_id,edge_id,storage_path", order: "photo_id.asc", limit: "2000" });
+  let urls = new Map<string, string | null>();
+  try {
+    urls = await signPaths(photos.slice(0, 300).map(photo => photo.storage_path));
+  } catch {
+    // The screen still works without thumbnails; photos just show as unavailable.
+  }
+  const result: Record<string, Photo[]> = {};
+  for (const photo of photos) {
+    const key = photo.site_id ? "site:" + photo.site_id : photo.node_id ? "node:" + photo.node_id : photo.edge_id ? "edge:" + photo.edge_id : null;
+    if (key) (result[key] ??= []).push({ id: photo.photo_id, url: urls.get(photo.storage_path) ?? null });
+  }
+  return result;
+}
+
+// ---- editing pending rows ----
+export type EditTarget = "sites" | "nodes" | "edges";
+export const isEditTarget = (value: unknown): value is EditTarget => value === "sites" || value === "nodes" || value === "edges";
+const notPending = "승인 대기 상태인 항목만 수정할 수 있습니다.";
+
+export async function getPending(target: EditTarget, id: number) {
+  const row = await mustExist(target, id, "수정할 항목", "*");
+  if (row.verification_status !== "unverified") throw new AdminError(notPending, 409);
+  let elevator: Row | null = null;
+  if (target === "edges" && row.kind === "elevator")
+    elevator = (await rest<Row[]>("moduieum_survey_elevators", { select: "*", edge_id: "eq." + id }))[0] ?? null;
+  return { row, elevator };
+}
+
+// The status filter makes sure a row approved in the meantime is never overwritten.
+async function patchPending(target: EditTarget, id: number, body: Row) {
+  const { table, id: column } = surveyTables[target];
+  const rows = await rest<Row[]>(table, { [column]: "eq." + id, verification_status: "eq.unverified" }, { method: "PATCH", body });
+  if (!rows.length) throw new AdminError(notPending, 409);
+  return rows[0];
+}
+
+export async function updateSite(id: number, row: { name: string; description: string | null }) {
+  await getPending("sites", id);
+  return patchPending("sites", id, row);
+}
+
+/** `fields` never moves a node to another site and never changes its status. */
+export async function updateNode(id: number, fields: Row) {
+  const { row: current } = await getPending("nodes", id);
+  const body: Row = { ...fields, site_id: current.site_id };
+  // "unknown" must be able to clear an earlier yes/no; skip only if the column does not exist yet.
+  if ("wheelchair_passable" in current) body.wheelchair_passable = fields.wheelchair_passable ?? null;
+  if (body.observed_at === null) delete body.observed_at;
+  return patchPending("nodes", id, body);
+}
+
+export async function updateEdge(id: number, input: {
+  edge: { from_node_id: number; to_node_id: number; kind: string; distance_m: number | null } & Record<string, unknown>;
+  elevator: Record<string, unknown> | null;
+}, distance: (a: Haversine, b: Haversine) => number) {
+  const { row: current, elevator: currentElevator } = await getPending("edges", id);
+  const { edge, elevator } = input;
+  if ((current.kind === "elevator") !== (edge.kind === "elevator"))
+    throw new AdminError("승강기와 다른 종류 사이는 바꿀 수 없습니다. 이 구간을 반려하고 새로 입력해 주세요.", 400);
+  const from = await mustExist("nodes", edge.from_node_id, "시작 노드", "site_id,latitude,longitude");
+  const to = await mustExist("nodes", edge.to_node_id, "끝 노드", "site_id,latitude,longitude");
+  if (Number(from.site_id) !== Number(current.site_id) || Number(to.site_id) !== Number(current.site_id))
+    throw new AdminError("두 노드는 같은 조사 장소에 속해 있어야 합니다.", 400);
+  let meters = edge.distance_m;
+  if (meters === null) {
+    meters = Math.round(distance(from as unknown as Haversine, to as unknown as Haversine) * 100) / 100;
+    if (!(meters > 0)) throw new AdminError("두 노드 좌표가 같아 거리를 계산할 수 없습니다. 거리를 직접 입력해 주세요.", 400);
+  }
+  const body: Row = { ...edge, distance_m: meters, site_id: current.site_id };
+  if (body.observed_at === null) delete body.observed_at;
+  const updated = await patchPending("edges", id, body);
+  if (elevator) {
+    if (currentElevator) await rest("moduieum_survey_elevators", { edge_id: "eq." + id }, { method: "PATCH", body: elevator });
+    else await insert("elevators", { ...elevator, edge_id: id });
+  }
+  return updated;
 }

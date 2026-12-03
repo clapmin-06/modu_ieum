@@ -35,6 +35,15 @@ function id(raw: Raw, key: string, label: string) {
   return number(raw, key, label, 0, Number.MAX_SAFE_INTEGER, { integer: true, exclusiveMin: true, required: true }) as number;
 }
 
+/** Date the facts were checked on site (datetime-local text). Required, and never in the future. */
+function observedAt(raw: Raw, now: Date, optional = false) {
+  if (optional && !str(raw.observed_at)) return null;
+  const observed = new Date(str(raw.observed_at));
+  if (!Number.isFinite(observed.getTime())) fail("조사(확인)한 일시를 입력해 주세요.");
+  if (observed.getTime() > now.getTime() + 24 * 3600_000) fail("조사(확인)한 일시가 미래입니다.");
+  return observed.toISOString();
+}
+
 const levelPattern = /^-?\d{1,2}$/;
 function level(value: string, label: string) {
   if (!levelPattern.test(value)) fail(label + "은(는) -1, 0, 1 같은 층 번호로 입력해 주세요.");
@@ -45,9 +54,6 @@ export const nodeKinds = ["entrance", "junction", "door", "elevator_landing", "s
 export const edgeKinds = ["corridor", "door", "elevator", "ramp", "steps", "connector"] as const;
 export const accessPolicies = ["public", "customers", "permit_required", "staff_only", "closed", "unknown"] as const;
 export const elevatorStatuses = ["operational", "out_of_service", "restricted_hours", "unknown"] as const;
-export const targetTypes = ["site", "node", "edge"] as const;
-export const sourceTypes = ["field", "user_report"] as const;
-export const evidenceLevels = ["measured", "recorded", "estimated", "inferred"] as const;
 
 /** "37.5649, 126.9388" (latitude, longitude). Bounded to Korea so a swapped pair is caught. */
 export function parseCoordinates(input: string) {
@@ -61,6 +67,9 @@ export function parseCoordinates(input: string) {
   return { latitude, longitude };
 }
 
+/** The text form used by the coordinate field (about 1 cm precision); parseCoordinates reads it back. */
+export const formatCoordinates = (latitude: number, longitude: number) => latitude.toFixed(7) + ", " + longitude.toFixed(7);
+
 export function distanceMeters(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
   const rad = (x: number) => (x * Math.PI) / 180;
   const h = Math.sin(rad(b.latitude - a.latitude) / 2) ** 2 +
@@ -68,12 +77,19 @@ export function distanceMeters(a: { latitude: number; longitude: number }, b: { 
   return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
 }
 
+// An elevator ride has no meaningful walking length, but the table requires a positive distance.
+// Routing must treat elevator edges by their kind, not by this placeholder.
+export const ELEVATOR_DISTANCE_M = 1;
+
 export function parseSite(raw: Raw) {
   return { name: text(raw, "name", "장소 이름", 80, true)!, description: text(raw, "description", "설명", 500) };
 }
 
-export function parseNode(raw: Raw) {
+export function parseNode(raw: Raw, now = new Date(), dateOptional = false) {
+  const wheelchair = tri(raw, "wheelchair_passable", "휠체어 통행 가능 여부");
   return {
+    // Left out when unknown, so entry keeps working on a database without the column yet.
+    ...(wheelchair === null ? {} : { wheelchair_passable: wheelchair }),
     site_id: id(raw, "site_id", "조사 장소"),
     kind: choice(raw, "kind", "노드 종류", nodeKinds),
     name: text(raw, "name", "이름", 80),
@@ -82,16 +98,18 @@ export function parseNode(raw: Raw) {
     osm_node_id: number(raw, "osm_node_id", "OSM 노드 ID", 0, Number.MAX_SAFE_INTEGER, { integer: true, exclusiveMin: true }),
     opening_hours: text(raw, "opening_hours", "운영시간", 100),
     access_policy: choice(raw, "access_policy", "출입 정책", accessPolicies),
+    note: text(raw, "note", "메모", 500),
+    observed_at: observedAt(raw, now, dateOptional),
   };
 }
 
-export function parseEdge(raw: Raw) {
+export function parseEdge(raw: Raw, now = new Date(), dateOptional = false) {
   const kind = choice(raw, "kind", "구간 종류", edgeKinds);
   const from = id(raw, "from_node_id", "시작 노드"), to = id(raw, "to_node_id", "끝 노드");
   if (from === to) fail("시작 노드와 끝 노드는 달라야 합니다.");
   const edge = {
     site_id: id(raw, "site_id", "조사 장소"), from_node_id: from, to_node_id: to, kind,
-    distance_m: number(raw, "distance_m", "거리(m)", 0, 5000, { exclusiveMin: true }),
+    distance_m: kind === "elevator" ? ELEVATOR_DISTANCE_M : number(raw, "distance_m", "거리(m)", 0, 5000, { exclusiveMin: true }),
     wheelchair_passable: tri(raw, "wheelchair_passable", "휠체어 통행 가능 여부"),
     width_m: number(raw, "width_m", "폭(m)", 0, 10, { exclusiveMin: true }),
     threshold_height_m: number(raw, "threshold_height_m", "문턱 높이(m)", 0, 1),
@@ -99,6 +117,8 @@ export function parseEdge(raw: Raw) {
     step_count: number(raw, "step_count", "계단 수", 0, 500, { integer: true }),
     surface: text(raw, "surface", "바닥 재질", 40),
     one_way: tri(raw, "one_way", "단방향 여부") ?? false,
+    note: text(raw, "note", "메모", 500),
+    observed_at: observedAt(raw, now, dateOptional),
   };
   let elevator = null;
   if (kind === "elevator") {
@@ -117,23 +137,4 @@ export function parseEdge(raw: Raw) {
     };
   }
   return { edge, elevator };
-}
-
-export function parseObservation(raw: Raw, now = new Date()) {
-  const observed = new Date(str(raw.observed_at));
-  if (!Number.isFinite(observed.getTime())) fail("확인한 일시를 입력해 주세요.");
-  if (observed.getTime() > now.getTime() + 24 * 3600_000) fail("확인한 일시가 미래입니다.");
-  const sourceType = choice(raw, "source_type", "출처 유형", sourceTypes);
-  const evidenceLevel = choice(raw, "evidence_level", "근거 수준", evidenceLevels);
-  if (sourceType === "user_report" && evidenceLevel === "measured") fail("제보는 '실측'으로 기록할 수 없습니다.");
-  const attribute = text(raw, "attribute", "속성", 40, true)!;
-  if (!/^[a-z][a-z0-9_]*$/.test(attribute)) fail("속성은 영문 소문자와 밑줄만 사용해 주세요. 예: kerb, width, elevator_operation");
-  return {
-    site_id: id(raw, "site_id", "조사 장소"),
-    target_type: choice(raw, "target_type", "대상 종류", targetTypes),
-    target_id: id(raw, "target_id", "대상"),
-    attribute, value: text(raw, "value", "값", 200, true)!, unit: text(raw, "unit", "단위", 20),
-    observed_at: observed.toISOString(), source_type: sourceType, evidence_level: evidenceLevel,
-    method: text(raw, "method", "확인 방법", 40, true)!, note: text(raw, "note", "메모", 500),
-  };
 }
