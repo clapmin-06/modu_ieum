@@ -1,5 +1,7 @@
 // Pure validation for admin data entry. No I/O, so it can be unit-tested. Every row built here starts
 // unverified (the DB default); this module never sets a verification status.
+import { entranceOpening } from "../entrance-evidence.ts";
+
 export class ValidationError extends Error {}
 type Raw = Record<string, unknown>;
 
@@ -81,6 +83,14 @@ export function distanceMeters(a: { latitude: number; longitude: number }, b: { 
 // Routing must treat elevator edges by their kind, not by this placeholder.
 export const ELEVATOR_DISTANCE_M = 1;
 
+/** Hours the routing engine cannot read would silently hide the place, so reject them at entry. */
+function hours(raw: Raw, key: string, label: string) {
+  const value = text(raw, key, label, 100);
+  if (value && entranceOpening(value, new Date()) === "unknown")
+    fail(label + " 형식을 확인해 주세요. 예: Mo-Fr 07:00-22:00, 07:00-22:00, 24/7");
+  return value;
+}
+
 export function parseSite(raw: Raw) {
   return { name: text(raw, "name", "장소 이름", 80, true)!, description: text(raw, "description", "설명", 500) };
 }
@@ -96,7 +106,7 @@ export function parseNode(raw: Raw, now = new Date(), dateOptional = false) {
     ...parseCoordinates(str(raw.coordinates)),
     level: level(str(raw.level), "층"),
     osm_node_id: number(raw, "osm_node_id", "OSM 노드 ID", 0, Number.MAX_SAFE_INTEGER, { integer: true, exclusiveMin: true }),
-    opening_hours: text(raw, "opening_hours", "운영시간", 100),
+    opening_hours: hours(raw, "opening_hours", "운영시간"),
     access_policy: choice(raw, "access_policy", "출입 정책", accessPolicies),
     note: text(raw, "note", "메모", 500),
     observed_at: observedAt(raw, now, dateOptional),
@@ -130,7 +140,7 @@ export function parseEdge(raw: Raw, now = new Date(), dateOptional = false) {
       car_depth_m: number(raw, "car_depth_m", "승강기 내부 깊이(m)", 0, 5, { exclusiveMin: true }),
       door_width_m: number(raw, "door_width_m", "승강기 문 폭(m)", 0, 5, { exclusiveMin: true }),
       operational_status: choice(raw, "operational_status", "운행 상태", elevatorStatuses),
-      operating_hours: text(raw, "operating_hours", "승강기 이용 시간", 100),
+      operating_hours: hours(raw, "operating_hours", "승강기 이용 시간"),
       braille_buttons: tri(raw, "braille_buttons", "점자 버튼"),
       voice_announcement: tri(raw, "voice_announcement", "음성 안내"),
       requires_permit: tri(raw, "requires_permit", "출입증 필요 여부"),

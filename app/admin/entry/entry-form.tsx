@@ -5,12 +5,13 @@ import { useMemo, useState, type ReactNode } from "react";
 import { formatCoordinates, parseCoordinates } from "../entry-validation.ts";
 import { photoAccept, uploadPhotos } from "../photo-upload";
 import MapPicker from "./map-picker";
+import OutdoorLink from "./outdoor-link";
 import type { SurveyIndex } from "../survey-db.ts";
 
 type Entry = "site" | "node" | "edge";
 const entries: Record<Entry, string> = { site: "조사 장소(건물)", node: "노드(점: 출입구·승강기 앞 등)", edge: "구간(선: 복도·승강기 등)" };
 const idKey: Record<Entry, string> = { site: "site_id", node: "node_id", edge: "edge_id" };
-const box = { display: "grid", gap: 12, maxWidth: 560 } as const;
+const box = { display: "grid", gap: 14 } as const;
 const row = { display: "grid", gap: 4 } as const;
 const nowLocal = () => {
   const d = new Date();
@@ -140,7 +141,7 @@ export default function EntryForm({ index, kakaoKey, editing }: { index: SurveyI
           {entry === "node" && <>
             {siteSelect}
             <Field label="어떤 점인가요?"><select name="kind" defaultValue={value("kind", "entrance")}>
-              <option value="entrance">출입구</option><option value="junction">복도 교차점</option><option value="door">문</option>
+              <option value="entrance">출입구</option><option value="junction">교차점·길 위의 점</option><option value="door">문</option>
               <option value="elevator_landing">승강기 승강장</option><option value="stairs_end">계단 끝</option><option value="ramp_end">경사로 끝</option></select></Field>
             <Field label="이름(선택)" hint="예: 정문, 후문, 승강기 앞"><input name="name" maxLength={80} defaultValue={value("name")} /></Field>
             <MapPicker kakaoKey={kakaoKey} selected={readCoordinates(coordinates)} points={mapPoints} onPick={setCoordinates} />
@@ -157,7 +158,8 @@ export default function EntryForm({ index, kakaoKey, editing }: { index: SurveyI
               <input name="coordinates" required placeholder="37.5649, 126.9388" value={coordinates} onChange={e => setCoordinates(e.target.value)} />
             </Field>
             <Field label="층" hint="지하 1층은 -1, 1층은 1"><input name="level" required placeholder="1" inputMode="numeric" defaultValue={value("level")} /></Field>
-            <Field label="OSM 노드 ID(선택)" hint="바깥 보행망과 연결되는 노드가 있을 때만"><input name="osm_node_id" inputMode="numeric" defaultValue={value("osm_node_id")} /></Field>
+            <OutdoorLink position={readCoordinates(coordinates)} initial={value("osm_node_id")} kakaoKey={kakaoKey}
+              onUsePosition={(latitude, longitude) => setCoordinates(formatCoordinates(latitude, longitude))} />
             <Field label="운영시간(선택)" hint="OSM 형식. 예: Mo-Fr 07:00-22:00"><input name="opening_hours" maxLength={100} defaultValue={value("opening_hours")} /></Field>
             <Field label="출입 정책"><select name="access_policy" defaultValue={value("access_policy", "unknown")}>
               <option value="unknown">모름</option><option value="public">누구나 출입</option><option value="customers">이용객만</option>
@@ -171,7 +173,7 @@ export default function EntryForm({ index, kakaoKey, editing }: { index: SurveyI
             {nodeSelect("from_node_id", "시작 점(노드)")}
             {nodeSelect("to_node_id", "끝 점(노드)")}
             <Field label="어떤 길인가요?"><select name="kind" value={edgeKind} onChange={e => setEdgeKind(e.target.value)}>
-              {[["corridor", "복도"], ["door", "문"], ["elevator", "승강기"], ["ramp", "경사로"], ["steps", "계단"], ["connector", "외부 연결"]]
+              {[["corridor", "복도"], ["door", "문"], ["elevator", "승강기"], ["ramp", "경사로"], ["steps", "계단"], ["connector", "바깥 길(외부 연결)"]]
                 .filter(([key]) => !editing || (key === "elevator") === (saved.kind === "elevator"))
                 .map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
             {edgeKind !== "elevator" && <Field label="거리(m, 선택)" hint="비워 두면 두 노드 좌표로 계산합니다"><input name="distance_m" defaultValue={value("distance_m")} inputMode="decimal" /></Field>}

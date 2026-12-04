@@ -1,0 +1,37 @@
+/* Admin screens only: same white style as the public map, with roomy, readable forms. */
+body:has(.admin){background:#f4f5f7}
+.admin{font-size:15px;line-height:1.65}
+.admin main{max-width:880px;margin:0 auto;padding:28px 20px 64px}
+.admin h1{font-size:24px;font-weight:800;letter-spacing:-.03em;margin:4px 0 12px}
+.admin h2{font-size:18px;font-weight:800;margin:32px 0 12px}
+.admin p{margin:6px 0}
+.admin ul{margin:8px 0;padding-left:20px}
+.admin a{color:#0a64e0;font-weight:700;text-decoration:none}
+.admin a:hover{text-decoration:underline}
+.admin article,.admin form,.admin details.help{background:#fff;border:1px solid #e6e8eb;border-radius:14px;padding:18px 20px;margin:0 0 14px;box-shadow:0 1px 6px #0000000a}
+.admin form h2{margin:0}
+.admin article details{margin:8px 0}
+.admin summary{cursor:pointer;font-weight:700;color:#33373c}
+.admin pre{font-size:13px;background:#f7f8fa;border-radius:8px;padding:12px}
+.admin table{border-collapse:collapse;margin-bottom:12px}
+.admin th,.admin td{border:1px solid #e6e8eb;padding:6px 12px;text-align:left}
+.admin th{background:#f7f8fa}
+.admin input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),.admin select,.admin textarea{font:inherit;font-size:15px;width:100%;max-width:100%;padding:10px 12px;border:1px solid #d3d7dc;border-radius:10px;background:#fff;color:inherit}
+.admin input:focus-visible,.admin select:focus-visible,.admin textarea:focus-visible{outline:3px solid #0a64e0;outline-offset:1px}
+.admin select:disabled,.admin input:disabled{background:#f4f5f7;color:#5f6670}
+.admin small{font-size:13px;color:#5f6670}
+.admin fieldset{border:1px solid #e6e8eb;border-radius:12px;padding:14px}
+.admin legend{font-weight:800;padding:0 6px}
+.admin button{font:inherit;font-size:14px;font-weight:700;padding:9px 16px;border:1px solid #d3d7dc;border-radius:10px;background:#fff;color:#33373c;cursor:pointer}
+.admin button:hover:not(:disabled){background:#f4f5f7}
+.admin button:disabled{opacity:.5;cursor:default}
+.admin button.primary,.admin button[type=submit]{background:#0a64e0;border-color:#0a64e0;color:#fff}
+.admin button.primary:hover:not(:disabled),.admin button[type=submit]:hover:not(:disabled){background:#0857c4}
+.admin button.danger{color:#c92a2a;border-color:#f1c4c4}
+.admin button[type=submit]{font-size:16px;padding:12px 20px}
+/* Small round buttons drawn on the maps keep their own inline look. */
+.admin [aria-label="노드 위치 선택 지도"] button{padding:0 5px;font-size:13px}
+.admin [aria-label="바깥 길 연결점 선택 지도"] button{padding:0;font-size:12px}
+.admin .action-link{display:inline-block;background:#0a64e0;color:#fff;border-radius:10px;padding:10px 16px}
+.admin .action-link:hover{text-decoration:none;background:#0857c4}
+@media(max-width:600px){.admin main{padding:16px 12px 48px}.admin article,.admin form,.admin details.help{padding:14px}.admin table{font-size:14px}}

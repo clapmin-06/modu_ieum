@@ -25,12 +25,12 @@ export default async function EntryPage() {
     }
   }
   return (
-    <main style={{ maxWidth: 960, margin: "0 auto", padding: 24 }}>
+    <main>
       <p><Link href="/admin">← 승인 대기 목록</Link></p>
       <h1>ModuIeum 관리자 · 현장 조사 입력</h1>
       <p>입력한 항목은 모두 <strong>승인 대기</strong> 상태로 저장되며, 승인 화면에서 승인해야 공개 데이터가 됩니다. 입력자: <strong>{reviewer ?? "미설정"}</strong>.</p>
       <p>모르는 값은 <strong>비워 두세요.</strong> 비워 두면 &quot;확인 안 됨&quot;으로 저장되고, 추측해서 넣으면 잘못된 근거가 됩니다.</p>
-      <details open style={{ border: "1px solid #c9ced6", borderRadius: 8, padding: 12, margin: "16px 0" }}>
+      <details open className="help">
         <summary><strong>입력 방법 (처음이면 읽어 보세요)</strong></summary>
         <p>지도를 그린다고 생각하세요.</p>
         <ul>
@@ -40,11 +40,11 @@ export default async function EntryPage() {
         </ul>
         <p><strong>순서:</strong> 조사 장소 → 노드(점들) → 구간(점 잇기). 같은 조사 장소를 고르면 그 장소의 점만 선택지에 나옵니다.</p>
         <p><strong>시설은 &quot;양쪽 점&quot;을 시작과 끝으로 고릅니다.</strong></p>
-        <table style={{ borderCollapse: "collapse", marginBottom: 12 }}>
-          <thead><tr>{["시설", "시작 점", "끝 점", "구간 종류"].map(h => <th key={h} style={{ border: "1px solid #c9ced6", padding: "4px 10px", textAlign: "left" }}>{h}</th>)}</tr></thead>
+        <table>
+          <thead><tr>{["시설", "시작 점", "끝 점", "구간 종류"].map(h => <th key={h}>{h}</th>)}</tr></thead>
           <tbody>
             {[["승강기", "한 층의 승강장", "다른 층의 승강장", "승강기"], ["문", "문 앞", "문 뒤", "문"], ["복도", "한쪽 끝", "반대쪽 끝", "복도"]].map(cells =>
-              <tr key={cells[0]}>{cells.map((c, i) => <td key={i} style={{ border: "1px solid #c9ced6", padding: "4px 10px" }}>{c}</td>)}</tr>)}
+              <tr key={cells[0]}>{cells.map((c, i) => <td key={i}>{c}</td>)}</tr>)}
           </tbody>
         </table>
         <ul>
@@ -52,6 +52,7 @@ export default async function EntryPage() {
           <li><strong>문:</strong> 문의 폭과 문턱 높이는 문 앞→문 뒤 구간의 &quot;폭&quot;, &quot;문턱·단차 높이&quot; 칸에 넣습니다. 건물 출입문은 노드 종류 &quot;출입구&quot;로 만드세요.</li>
         </ul>
         <p><strong>메모와 사진:</strong> 조사 장소, 노드, 구간마다 메모와 사진(최대 5장)을 바로 붙일 수 있습니다. 승인하는 사람이 이 메모와 사진을 근거로 봅니다. 노드와 구간에는 <strong>조사(확인)한 일시</strong>를 꼭 적어 주세요. 요청한 시각은 자동으로 기록되고, 나중에 정보가 얼마나 오래됐는지 확인하는 데 쓰입니다.</p>
+        <p><strong>길찾기에 반영하려면:</strong> 조사 장소, 노드, 구간을 <strong>모두 승인</strong>해야 하고, 건물 출입구는 <strong>&quot;바깥 길 연결점&quot;</strong>을 골라야 합니다. 연결점이 없으면 바깥에서 건물로 들어가는 경로가 만들어지지 않습니다. 운영시간 밖, 직원 전용·출입증 필요·폐쇄, 운행 중지 승강기는 경로에서 빠집니다.</p>
         <p><strong>필수 입력:</strong> 노드는 종류·좌표·층, 구간은 시작·끝 노드와 종류만 필요합니다. 폭, 문턱 높이, 경사 같은 값은 <strong>직접 재거나 확인한 것만</strong> 넣고, 모르면 비워 두세요.</p>
       </details>
       {problem && <p role="alert" style={{ color: "#a02020" }}>{problem}</p>}

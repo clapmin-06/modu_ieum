@@ -6,6 +6,7 @@ import type { CriticalGap, RouteRanking, rankWheelchairRoutes } from "./wheelcha
 import type { RiskSegment } from "./wheelchair-segment-risk";
 import type { phase8Endpoint } from "./phase8-endpoints";
 import type { diagnoseRouting } from "./routing";
+import type { SurveyGuide } from "./survey-guide";
 
 export type EndpointType="OUTDOOR_POINT"|"PLACE_APPROACH"|"FACILITY_ENTRANCE"|"INDOOR_DESTINATION"|"TRANSIT_ACCESS";
 export type MovementStatus="complete_connected"|"approach_only"|"endpoint_unverified"|"blocked"|"no_route";
@@ -34,6 +35,7 @@ export type DisplayRoute = {
   attribution: string; role?: string;
   routeAssessment?:ReturnType<typeof assessRouteEvidence>;
   lastMeter?:{origin:DisplayLastMeter;destination:DisplayLastMeter};
+  survey?:SurveyGuide;
   evidenceScore?:number; unknownItems?:string[]; knownSteps?:boolean|null;
   dataUpdatedAt?:string|null; collectedAt?:string|null; recommendationReason?:string;
   evidenceLegs?:{geometry:Position[];recorded:boolean}[];

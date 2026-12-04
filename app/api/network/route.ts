@@ -1,3 +1,4 @@
+import { approvedSurvey, mergeSurvey } from "../../survey-network.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Edge, Network, Point, Position, Tags } from "../../network";
@@ -115,13 +116,19 @@ async function snapshot(reason: string): Promise<Network> {
   return { mode: "snapshot", reason, points: [...points.values()], edges };
 }
 
+// Approved field-survey data is added at request time, so approvals show up without a redeploy.
+async function respondWith(network: Network) {
+  const survey = await approvedSurvey();
+  return Response.json(survey ? mergeSurvey(network, survey, new Date()) : network);
+}
+
 export async function GET() {
   try {
-    return Response.json(await remote());
+    return await respondWith(await remote());
   } catch (error) {
     const reason = error instanceof Error && error.message.startsWith("Supabase")
       ? error.message : "Supabase 지도 데이터에 연결할 수 없습니다.";
-    try { return Response.json(await snapshot(reason)); }
+    try { return await respondWith(await snapshot(reason)); }
     catch { return Response.json({error: reason + " 로컬 보행 데이터도 읽지 못했습니다."}, {status: 503}); }
   }
 }

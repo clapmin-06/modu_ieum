@@ -107,20 +107,31 @@ export async function review(target: SurveyTarget, id: number, decision: Decisio
   return updated[0];
 }
 
-// Puts a rejected row back in the pending queue. Verified rows are never touched here.
-// Logged as "revoked" (the rejection is revoked), which the review log's decision check already allows.
+export async function listApproved() {
+  const result = {} as Record<SurveyTarget, Row[]>;
+  for (const target of Object.keys(surveyTables) as SurveyTarget[]) {
+    const { table, id } = surveyTables[target];
+    result[target] = await rest<Row[]>(table, { select: "*", verification_status: "eq.verified", order: id + ".asc", limit: "100" });
+  }
+  return result;
+}
+
+// Puts a rejected or approved row back in the pending queue (to reconsider or edit it).
+// An approved row leaves public routing as soon as it is pending again.
+// Logged as "revoked", which the review log's decision check already allows.
 export async function restore(target: SurveyTarget, id: number, reviewer: string, reason: string | null) {
   const { table, id: column } = surveyTables[target];
   const current = await rest<Row[]>(table, { select: "verification_status", [column]: "eq." + id });
   if (!current.length) throw new AdminError("대상을 찾을 수 없습니다.", 404);
-  if (current[0].verification_status !== "rejected") throw new AdminError("반려된 항목만 복원할 수 있습니다.", 409);
-  const updated = await rest<Row[]>(table, { [column]: "eq." + id, verification_status: "eq.rejected" }, {
+  const from = String(current[0].verification_status);
+  if (from !== "rejected" && from !== "verified") throw new AdminError("이미 승인 대기 상태입니다.", 409);
+  const updated = await rest<Row[]>(table, { [column]: "eq." + id, verification_status: "eq." + from }, {
     method: "PATCH", body: { verification_status: "unverified", reviewed_by: null, reviewed_at: null },
   });
   if (!updated.length) throw new AdminError("이미 처리된 항목입니다.", 409);
   try {
     await rest("moduieum_survey_reviews", {}, { method: "POST", body: {
-      target_table: target, target_id: id, decision: "revoked", reviewer, reason: "반려 취소" + (reason ? ": " + reason : "") } });
+      target_table: target, target_id: id, decision: "revoked", reviewer, reason: (from === "verified" ? "승인 취소" : "반려 취소") + (reason ? ": " + reason : "") } });
   } catch {
     throw new AdminError("상태는 복원됐지만 검토 로그 기록에 실패했습니다. 수동으로 확인해 주세요.", 500);
   }
@@ -200,7 +211,14 @@ const photoTargets = {
   edge: { group: "edges", column: "edge_id", label: "구간" },
 } as const;
 export const isPhotoTarget = (value: unknown): value is PhotoTarget => typeof value === "string" && Object.hasOwn(photoTargets, value);
-export type Photo = { id: number; url: string | null };
+export type Photo = { id: number; url: string | null; published: boolean };
+
+/** Publishing records that a reviewer looked at the photo and saw no faces or licence plates. */
+export async function setPhotoPublished(id: number, published: boolean) {
+  const rows = await rest<Row[]>("moduieum_survey_photos", { photo_id: "eq." + id },
+    { method: "PATCH", body: { faces_or_plates_checked: published } });
+  if (!rows.length) throw new AdminError("사진을 찾을 수 없습니다.", 404);
+}
 
 async function storage(path: string, init: { method: string; body?: BodyInit; headers?: Record<string, string> }) {
   const { endpoint, key } = connection();
@@ -253,8 +271,8 @@ async function signPaths(paths: string[]) {
 
 /** Photos for the approval screen, keyed "site:3", "node:12", "edge:7", each with a short-lived link. */
 export async function loadPhotos(): Promise<Record<string, Photo[]>> {
-  const photos = await rest<{ photo_id: number; site_id: number | null; node_id: number | null; edge_id: number | null; storage_path: string }[]>(
-    "moduieum_survey_photos", { select: "photo_id,site_id,node_id,edge_id,storage_path", order: "photo_id.asc", limit: "2000" });
+  const photos = await rest<{ photo_id: number; site_id: number | null; node_id: number | null; edge_id: number | null; storage_path: string; faces_or_plates_checked: boolean }[]>(
+    "moduieum_survey_photos", { select: "photo_id,site_id,node_id,edge_id,storage_path,faces_or_plates_checked", order: "photo_id.asc", limit: "2000" });
   let urls = new Map<string, string | null>();
   try {
     urls = await signPaths(photos.slice(0, 300).map(photo => photo.storage_path));
@@ -264,7 +282,7 @@ export async function loadPhotos(): Promise<Record<string, Photo[]>> {
   const result: Record<string, Photo[]> = {};
   for (const photo of photos) {
     const key = photo.site_id ? "site:" + photo.site_id : photo.node_id ? "node:" + photo.node_id : photo.edge_id ? "edge:" + photo.edge_id : null;
-    if (key) (result[key] ??= []).push({ id: photo.photo_id, url: urls.get(photo.storage_path) ?? null });
+    if (key) (result[key] ??= []).push({ id: photo.photo_id, url: urls.get(photo.storage_path) ?? null, published: photo.faces_or_plates_checked === true });
   }
   return result;
 }

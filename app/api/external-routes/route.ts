@@ -1,3 +1,5 @@
+import { surveyGuide } from "../../survey-guide.ts";
+import { approvedSurvey, mergeSurvey, type SurveyData } from "../../survey-network.ts";
 import { parseExternalSearch } from "../../external-input";
 import { readBoundedJson, RequestBodyTooLarge } from "../../request-body";
 import { requestExternal } from "../../external-providers";
@@ -87,6 +89,14 @@ function criticalGaps(route:Position[], origin:DisplayLastMeter,destination:Disp
   return result;
 }
 
+function withSurvey(base:Awaited<ReturnType<typeof phase7Graph>>,survey:SurveyData|null,at:Date){
+  if(!survey)return base;
+  const graph=mergeSurvey(base.graph,survey,at);
+  if(graph===base.graph)return base;
+  return {...base,graph,expanded:base.expanded?mergeSurvey(base.expanded,survey,at):null,
+    byNode:new Map([...base.byNode,...graph.points.map(point=>[point.id,point] as const)])};
+}
+
 export async function POST(request:Request) {
   let input:ReturnType<typeof parseExternalSearch>;
   try{
@@ -100,7 +110,10 @@ export async function POST(request:Request) {
   const settings=input;
   try{
     const replayAt=input.localOnly?process.env.MODUIEUM_ROUTE_REPLAY_AT:undefined;
-    const candidate=await phase7Graph(),at=new Date(replayAt??Date.now());
+    const base=await phase7Graph(),at=new Date(replayAt??Date.now());
+    // Offline replays must stay reproducible, so they never read live survey data.
+    const survey=replayAt?null:await approvedSurvey();
+    const candidate=withSurvey(base,survey,at);
     const dimensions={maxKerbMeters:input.maxKerbMeters,minWidthMeters:input.minWidthMeters};
     const options={wheelchair:input.wheelchair,wheelchairType:input.wheelchairType,personalized:true,...dimensions,
       wheelchairMode:input.wheelchair?(input.verifiedOnly?"verified" as const:input.wheelchairMode??"balanced"):undefined,
@@ -196,7 +209,7 @@ export async function POST(request:Request) {
     const graphStart=performance.now();
     let core=getCore(),expanded=candidate.expanded?admitted(candidate.expanded):null;
     const outdoorGraph=(graph:typeof candidate.graph)=>({...graph,edges:graph.edges.filter(edge=>
-      (!edge.tags.indoor||edge.tags.indoor==="no")&&edge.highway!=="corridor"&&edge.highway!=="elevator")});
+      edge.tags.moduieum_survey==="yes"||(!edge.tags.indoor||edge.tags.indoor==="no")&&edge.highway!=="corridor"&&edge.highway!=="elevator")});
     if(restrictedApproach||outdoor(originType)||outdoor(destinationType)){
       core=outdoorGraph(core);
       expanded=expanded?outdoorGraph(expanded):null;
@@ -214,6 +227,10 @@ export async function POST(request:Request) {
       const edges=new Map((expanded??core).edges.map(edge=>[edge.id,edge]));
       const primaryRouter=settings.wheelchair||fallback?prepareRouting(core,options):null;
       let expandedRouter:ReturnType<typeof prepareRouting>|undefined;
+      // The walking search below keeps to fully documented paths whenever one exists, so an approved
+      // through-building route (its outdoor link is unverified) would never be compared. Offer it as well.
+      const surveyRouter=!settings.wheelchair&&!fallback&&core.edges.some(edge=>edge.tags.moduieum_survey==="yes")?
+        prepareRouting(core,options):null;
       for(const a of start.nodes){
         for(const b of end.nodes){
           const primary=primaryRouter?.candidates(a.id,b.id,fallback);
@@ -225,20 +242,34 @@ export async function POST(request:Request) {
           if(replayAt)trace.pairs.push({originId:a.id,destinationId:b.id,
             candidateCount:primary?.length||extra?.length||Number(Boolean(baseline?.primary??secondary?.primary)),
             failure:secondary?.reason??baseline?.reason});
-          for(const local of primary?.length?primary:extra?.length?extra:
-            [baseline?.primary??secondary?.primary,baseline?.alternative??secondary?.alternative]){
+          const through=surveyRouter?.route([a.id],[b.id]);
+          for(const local of [...(primary?.length?primary:extra?.length?extra:
+            [baseline?.primary??secondary?.primary,baseline?.alternative??secondary?.alternative]),
+            through?.segments.some(segment=>edges.get(segment.id)?.tags.moduieum_survey==="yes")?through:undefined]){
             if(!local)continue;
+            const surveyed=local.segments.some(segment=>edges.get(segment.id)?.tags.moduieum_survey==="yes");
             const knowledge=assessLocalContext(local,edges,candidate.byNode);
             const origin=displayLastMeter(start.summary(null,a.id)),destination=displayLastMeter(end.summary(null,b.id));
             const connectorMeters=(origin.experimentalConnector?.meters??0)+(destination.experimentalConnector?.meters??0);
             if(settings.maxDistance!==undefined&&local.distance+connectorMeters>settings.maxDistance)continue;
             const unknownRatio=local.uncertainty?.unknownRatio??local.segments.reduce((n,x)=>n+(x.wheelchair===null?x.distance:0),0)/local.distance;
             const segments=knowledge.segments.map((s,i)=>({...s,geometry:local.positions.slice(i,i+2)}));
+            // Surveyed doors and approved running elevators need no "check this" marker.
+            const surveyNodes=new Set(local.segments.filter(s=>edges.get(s.id)?.tags.moduieum_survey==="yes").flatMap(s=>[s.from,s.to]));
+            const gapSegments=segments.map((segment,i)=>{
+              const tags=edges.get(segment.edgeId)?.tags;
+              const piece=local.segments[i];
+              const checked=!segment.conflicts.length&&(
+                segment.kind==="entrance"&&(surveyNodes.has(piece.from)||surveyNodes.has(piece.to))||
+                tags?.moduieum_survey==="yes"&&tags.operational_status==="yes"&&piece.type==="elevator");
+              return checked?{...segment,kind:"surveyed" as const}:segment;
+            });
             items.push({cost:local.distance*(1+policy.alpha*knowledge.score),display:{
               id:"phase55:"+local.segments.map(segment=>segment.id).join("-"),source:"phase55",profile,
               geometry:local.positions,distance:local.distance,seconds:local.seconds,unknownRatio,
               originConnected:documentedConnection(origin.status),destinationConnected:documentedConnection(destination.status),
-              warnings:[secondary?.primary||extra?.length?"근거 확장 그래프":"OSM 후보 스냅샷"],attribution:"© OpenStreetMap contributors",
+              warnings:[secondary?.primary||extra?.length?"근거 확장 그래프":"OSM 후보 스냅샷",
+                ...(surveyed?["건물 내부 통과 구간 포함 · 현장 조사 자료, 바깥 길 연결부는 미확인"]:[])],attribution:"© OpenStreetMap contributors",
               lastMeter:{origin,destination},evidenceScore:knowledge.score,
               routeAssessment:assessRouteEvidence(local.segments.flatMap(s=>s.passage?[s.passage]:[]),{
                 originConnected:documentedConnection(origin.status),destinationConnected:documentedConnection(destination.status),
@@ -248,7 +279,8 @@ export async function POST(request:Request) {
               unknownItems:knowledge.missing.slice(0,5),knownSteps:local.constraints.steps>0?true:null,
               dataUpdatedAt:snapshot,
               evidenceLegs:evidenceLegs(segments.map((s,i)=>({...s,score:local.segments[i].passage?.unresolved.length?1:s.score}))),
-              criticalGaps:criticalGaps(local.positions,origin,destination,segments),
+              criticalGaps:criticalGaps(local.positions,origin,destination,gapSegments),
+              survey:survey&&surveyed?surveyGuide(local.segments.map(s=>s.id),local.positions,survey):undefined,
               ...(settings.wheelchair?{segmentRisks:segments.map((segment,i)=>{
                 const evidenceId=edges.get(segment.edgeId)?.parentEdgeId??segment.edgeId;
                 const audit=evaluateArchivedEvidence(segment.facts,archived[evidenceId]??[],options);

@@ -39,6 +39,8 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
   const [filters, setFilters] = useState(defaultFilters);
   const [mobile, setMobile] = useState<"map" | "chat">("map");
   const [pick, setPick] = useState<Pick>();
+  const [pinSlot, setPinSlot] = useState<Pick>();
+  const [legendOpen, setLegendOpen] = useState(false);
   const [endpointLabels,setEndpointLabels] = useState<Partial<Record<Pick,PlaceGroup>>>({});
   const [unlinkedPlaces,setUnlinkedPlaces] = useState<Partial<Record<Pick,Place>>>({});
   const [searchPins,setSearchPins]=useState<Place[]>([]);
@@ -108,6 +110,12 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
       setPick(undefined);resetView();
     }
   },[data,select,resetView]);
+  // A free pin: routing starts or ends at the clicked position itself, not at a listed place.
+  const dropPin=useCallback((position:Position)=>{
+    if(!pick)return;
+    selectUnlinked({id:"pin:"+pick,name:"지도에서 찍은 위치 ("+position[1].toFixed(5)+", "+position[0].toFixed(5)+")",position,source:"사용자 지정 위치"},pick);
+    setPinSlot(undefined);setDetail(undefined);
+  },[pick,selectUnlinked]);
   const selectSearchPin=useCallback((place:Place)=>{if(pick)selectUnlinked(place,pick);},[pick,selectUnlinked]);
   const chooseProfile = (profile:"solo"|"accompanied") => {
     setTravel(state=>switchProfile(state,profile));resetView();
@@ -160,6 +168,7 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
   const routeEndpoint=(slot:Pick):RouteEndpoint|undefined=>{
     const place=selectedPlace(slot), node=endpoints[slot];
     if(place){
+      if(place.id.startsWith("pin:"))return {position:place.position,type:"OUTDOOR_POINT"};
       const catalogued=/^phase[78]:/.test(place.id);
       const placeId=/^[a-zA-Z0-9:_-]{1,100}$/.test(place.id)?place.id:undefined;
       return {position:place.position,placeId,entranceId:place.entranceId,
@@ -295,8 +304,8 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
     ?? (selected ? types[selected.highway] ?? selected.highway : "");
   const typeText = selected ? types[selected.highway] ?? selected.highway
     : detail?.point?.kind === "building" ? "건물"
-    : [...new Set(adjoining.map(e => types[e.highway] ?? e.highway))].join(" · ") || "보행 노드";
-  const wheelchair = (flag: boolean | null) => flag === null ? "미확인" : flag ? "원본 통행 가능 태그" : "원본 통행 불가 태그";
+    : [...new Set(adjoining.map(e => types[e.highway] ?? e.highway))].join(" · ") || "보행 지점";
+  const wheelchair = (flag: boolean | null) => flag === null ? "미확인" : flag ? "통행 가능" : "통행 불가";
   const buildingWheelchair = detail?.point?.tags?.wheelchair;
   const wheelchairText = selected ? wheelchair(selected.wheelchair)
     : detail?.point?.kind === "building" ? wheelchair(buildingWheelchair === "yes" ? true : buildingWheelchair === "no" ? false : null)
@@ -327,13 +336,15 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
           showPublicWalk={showPublicWalk} showPublicCrossings={showPublicCrossings}
           endpoints={[mapEndpoint("start",origin),mapEndpoint("end",destination)]} route={displayExternal ? undefined : route}
           externalRoute={displayExternal} diagnostics={diagnostics} showReference={showReference}
-          onPoint={handlePoint} onEdge={handleEdge}/>
+          onPoint={handlePoint} onEdge={handleEdge} onPin={pick&&pinSlot===pick?dropPin:undefined}/>
         <div className="map-heading">
           <div className="map-heading-icon"><MapIcon size={19}/></div>
           <div><h1 id="map-title" tabIndex={-1}>캠퍼스 보행 지도</h1><p>연세대학교 신촌캠퍼스</p></div>
         </div>
         <div className="legend">
-          <div className="legend-title"><Layers3 size={16}/> 지도 레이어</div>
+          <button type="button" className="legend-title" aria-expanded={legendOpen} aria-controls="legend-items"
+            onClick={()=>setLegendOpen(open=>!open)}><Layers3 size={16}/> 지도 레이어 <span aria-hidden="true">{legendOpen?"▾":"▸"}</span></button>
+          <div id="legend-items" className="legend-items" hidden={!legendOpen}>
           {(Object.keys(lanes) as (keyof typeof lanes)[]).map(key=>
             <button className="filter" key={key} aria-pressed={filters[key]} onClick={()=>setFilters(f=>({...f,[key]:!f[key]}))}>
               <i className={key}/>{lanes[key].label}
@@ -351,10 +362,11 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
           </div>}
           <button type="button" className="filter" onClick={openSupport}>교통약자 이동지원</button>
           {displayExternal&&<div className="wheelchair-legend">
-            {displayExternal.source==="phase55"?"로컬 후보 그래프":"외부 보행 후보"}<br/>
+            {displayExternal.source==="phase55"?"추천 경로":"외부 보행 후보"}<br/>
             ! 표시는 접속 미확인 지점
           </div>}
           {route?.uncertainty&&!displayExternal&&<div className="wheelchair-legend"><i/> 명시 가능 구간<br/><i/> 접근성 미확인 구간</div>}
+          </div>
         </div>
         <div className="data-state" role="status">
           {loading ? "보행 데이터 불러오는 중" : error ? <>
@@ -362,22 +374,22 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
           </> : data?.mode==="snapshot" ? <>
             <span><strong>로컬 OSM 스냅샷</strong><small>{data.reason}</small></span>
             <button className="retry" aria-label="Supabase 다시 조회" onClick={retry}><RotateCw size={15}/></button>
-          </> : <span><strong>Supabase 보행 데이터</strong> · {data?.edges.length.toLocaleString("ko-KR")}개 구간</span>}
+          </> : <span><strong>보행 데이터</strong> · {data?.edges.length.toLocaleString("ko-KR")}개 구간</span>}
         </div>
         <div className="attribution"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></div>
         {detail && <aside className="detail" aria-label="선택한 위치 정보">
           <button className="close" aria-label="위치 정보 닫기" onClick={()=>setDetail(undefined)}><X size={19}/></button>
           <strong>{detailName}</strong>
           <dl>
-            <dt>경로 유형</dt><dd>{typeText}</dd>
+            <dt>길 종류</dt><dd>{typeText}</dd>
             <dt>휠체어 통행</dt><dd>{wheelchairText}</dd>
             <dt>경사</dt><dd>{selected?.slope != null ? typeof selected.slope==="number" ? selected.slope+"%" : selected.slope : "미확인"}</dd>
             {selected && <><dt>보행 접근</dt><dd>{accessLabels[selected.access] ?? selected.access}</dd></>}
             <dt>데이터 출처</dt><dd>{detail.point?.source ?? selected?.source} · {statusText}</dd>
             {selectedEvidence&&<>
-              <dt>휠체어 판정</dt><dd>{selectedEvidence.state==="verified_accessible"?"명시 가능 태그":selectedEvidence.state==="verified_inaccessible"?"통행 제한":"미확인"}</dd>
-              <dt>판정 근거</dt><dd>{selectedEvidence.reasons.join(", ")||"명시 가능 태그"}</dd>
-              <dt>OSM way ID</dt><dd>{selected?.id.split(":")[0]}</dd>
+              <dt>휠체어 판정</dt><dd>{selectedEvidence.state==="verified_accessible"?"통행 가능 기록 있음":selectedEvidence.state==="verified_inaccessible"?"통행 제한":"미확인"}</dd>
+              <dt>판정 근거</dt><dd>{selectedEvidence.reasons.join(", ")||"통행 가능 기록 있음"}</dd>
+              <dt>지도 원본 번호</dt><dd>{selected?.id.split(":")[0]}</dd>
               <dt>데이터 기준</dt><dd>{selectedEvidence.snapshotAt??"미기록"}</dd>
             </>}
           </dl>
@@ -411,6 +423,8 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
             mapCenter={mapCenter}
             onSelect={place=>{select(place.node,pick,place);setDetail(undefined);requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>(".endpoint-row."+pick+" .endpoint-choice")?.focus());}}
             onUnlinked={place=>{selectUnlinked(place,pick);setDetail(undefined);}}
+            pinning={pinSlot===pick}
+            onPin={()=>{setPinSlot(current=>current===pick?undefined:pick);showMobile("map");document.getElementById("map-title")?.scrollIntoView({block:"nearest"});}}
             onClose={closePicker} onSupport={openSupport} onResults={setSearchPins}
             onMap={()=>{showMobile("map");document.getElementById("map-title")?.scrollIntoView({block:"nearest"});}}/>}
           <p className="route-note">장소를 선택하면 지도에 인근 보행 지점을 표시합니다. 건물 출입구까지의 연결은 확인되지 않았습니다.</p>
@@ -433,6 +447,22 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
                   "출발지 또는 목적지까지의 접속은 미확인입니다."}</span>}
               <span>{displayExternal.profile==="wheelchair"?"예상 시간 · 현장 통행 미검증":"예상 시간"} · {displayExternal.attribution}</span>
             </div>}
+            {displayExternal?.survey&&displayExternal.survey.steps.length>0&&<section aria-label="현장 조사 구간 안내" className="route-card" style={{maxHeight:360,overflowY:"auto"}}>
+              <strong>건물 통과 · 현장 조사 구간 안내</strong>
+              <span>지도의 보라색 선과 번호가 아래 순서입니다. 번호를 누르면 사진이 뜹니다. 점선은 바깥 길과 잇는 미확인 부분입니다.</span>
+              <ol style={{margin:"8px 0",paddingLeft:20,display:"grid",gap:10}}>
+                {displayExternal.survey.steps.map(step=><li key={step.id} id={"survey-"+step.id} tabIndex={-1}>
+                  <b>{step.title}</b>
+                  {step.details.map((text,i)=><div key={i}>{text}</div>)}
+                  {step.photos.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:4}}>
+                    {step.photos.map((url,i)=><a key={url} href={url} target="_blank" rel="noreferrer">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL */}
+                      <img src={url} alt={step.title+" 사진 "+(i+1)} loading="lazy" width={110} height={82} style={{objectFit:"cover",borderRadius:6}}/>
+                    </a>)}
+                  </div>}
+                </li>)}
+              </ol>
+            </section>}
             {shownExternal?.pending&&<p role="status">보행 후보를 계산 중입니다.</p>}
             {shownExternal?.error&&<p className="route-note" role="status">{shownExternal.error}</p>}
             {shownExternal?.response?.routes.length===0&&<p className="route-note" role="status">

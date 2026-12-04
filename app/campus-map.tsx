@@ -12,7 +12,7 @@ import { routeReference } from "./route-reference";
 
 const laneOrder = {unknown:0,walk:1,steps:2};
 const accessColor=(state:string)=>state==="verified_accessible"?"#087557":"#a35c09";
-const externalColor = "#126d90";
+const externalColor = "#0b6ef6";
 const routeColor = (route: Route) => route.level === "candidate" ? "#a35c09" : "#5143b3";
 type Coord = { getLat(): number; getLng(): number };
 type Bounds = { extend(point:Coord):void };
@@ -71,7 +71,45 @@ import { publicAccessibilityPoints } from "./public-accessibility-points";
 import {supportPosition,type SupportCenter} from "./mobility-support";
 import municipal from "../data/phase1/sinchon-expansion/phase10/map_public_evidence.json" with {type:"json"};
 
-export default function CampusMap({kakaoKey, data, filters, endpoints, route, externalRoute, externalAlternatives, diagnostics, showReference, showPublicPoints, showBuildings, showPublicWalk, showPublicCrossings, supportCenter, onClearSupport, onPoint, onEdge,searchPins,onSearchPin,onCenter}: {
+const surveyColor="#7b2cbf";
+function showSurveyStep(id:string){
+  const item=document.getElementById("survey-"+id);
+  item?.scrollIntoView({block:"center",behavior:"smooth"});item?.focus({preventScroll:true});
+}
+
+function surveyPopup(step:{title:string;photos:string[]},number:number,onClose:()=>void){
+  const box=document.createElement("div");
+  box.setAttribute("role","dialog");box.setAttribute("aria-label",number+"번 장소 사진");
+  box.style.cssText="width:260px;max-height:300px;overflow-y:auto;background:#fff;border:2px solid "+surveyColor+
+    ";border-radius:10px;padding:8px;font-size:12px;box-shadow:0 4px 12px #0005;white-space:normal;cursor:default";
+  // Clicks inside the popup must not reach the map underneath.
+  const hold=()=>(window as unknown as {kakao?:{maps:{event:{preventMap():void}}}}).kakao?.maps.event.preventMap();
+  box.addEventListener("click",event=>{event.stopPropagation();hold();});
+  const head=document.createElement("div");
+  head.style.cssText="display:flex;justify-content:space-between;gap:8px;align-items:start;margin-bottom:6px";
+  const title=document.createElement("strong");
+  title.textContent=number+". "+step.title;
+  const button=document.createElement("button");
+  button.type="button";button.textContent="✕";button.setAttribute("aria-label","사진 닫기");
+  button.style.cssText="border:0;background:none;cursor:pointer;font-size:14px";
+  button.onclick=onClose;
+  head.append(title,button);box.append(head);
+  if(!step.photos.length){
+    const empty=document.createElement("p");
+    empty.textContent="이 장소에 공개된 사진이 없습니다.";box.append(empty);
+  }
+  step.photos.forEach((url,i)=>{
+    const link=document.createElement("a");
+    link.href=url;link.target="_blank";link.rel="noreferrer";link.title="새 창에서 크게 보기";
+    const image=document.createElement("img");
+    image.src=url;image.alt=step.title+" 사진 "+(i+1);
+    image.style.cssText="display:block;width:100%;border-radius:6px;margin-top:4px";
+    link.append(image);box.append(link);
+  });
+  return box;
+}
+
+export default function CampusMap({kakaoKey, data, filters, endpoints, route, externalRoute, externalAlternatives, diagnostics, showReference, showPublicPoints, showBuildings, showPublicWalk, showPublicCrossings, supportCenter, onClearSupport, onPoint, onEdge,searchPins,onSearchPin,onCenter,onPin}: {
   kakaoKey: string; data?: Network; filters: Record<keyof typeof lanes, boolean>;
   endpoints: [Point | undefined, Point | undefined]; route?: Route; externalRoute?:DisplayRoute;
   externalAlternatives?:DisplayRoute[];
@@ -86,8 +124,12 @@ export default function CampusMap({kakaoKey, data, filters, endpoints, route, ex
   onPoint(point: Point): void; onEdge(edge: Edge): void;
   searchPins:Place[];onSearchPin(place:Place):void;
   onCenter(position:Position):void;
+  /** When set, the next map click drops a pin exactly there instead of picking a network point. */
+  onPin?(position:Position):void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const pin = useRef(onPin);
+  useEffect(()=>{pin.current=onPin;},[onPin]);
   const [instance, setInstance] = useState<{sdk: SDK; map: KakaoMap}>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -167,6 +209,7 @@ export default function CampusMap({kakaoKey, data, filters, endpoints, route, ex
         zIndex: type === "steps" ? 3 : type === "walk" ? 2 : 1 });
       const click = (event: {latLng: Coord}) => {
         sdk.event.preventMap();
+        if (pin.current) { pin.current([event.latLng.getLng(), event.latLng.getLat()]); return; }
         const p = nearest([a,b], [event.latLng.getLng(), event.latLng.getLat()], 8);
         if (p) onPoint(p); else onEdge(edge);
       };
@@ -174,6 +217,7 @@ export default function CampusMap({kakaoKey, data, filters, endpoints, route, ex
       return {shape,click};
     });
     const click = ({latLng}: {latLng: Coord}) => {
+      if (pin.current) { pin.current([latLng.getLng(),latLng.getLat()]); return; }
       const target = nearest(data.points,[latLng.getLng(),latLng.getLat()]);
       if (target) onPoint(target);
     };
@@ -374,6 +418,38 @@ export default function CampusMap({kakaoKey, data, filters, endpoints, route, ex
     return ()=>layers.forEach(layer=>layer.setMap(null));
   },[instance,externalRoute,externalFrame,externalAlternatives,reference]);
 
+  // Surveyed stretches (through buildings etc.) are drawn on top in their own colour with numbered steps.
+  const surveyGuide = externalRoute?.survey;
+  useEffect(()=>{
+    if(!instance||!surveyGuide)return;
+    const {sdk,map}=instance;
+    const lines:Overlay[]=surveyGuide.sections.map(section=>new sdk.Polyline({map,
+      path:section.geometry.map(point=>new sdk.LatLng(...providerMapPoint(point))),
+      strokeWeight:8,strokeColor:surveyColor,strokeStyle:section.verified?"solid":"shortdash",strokeOpacity:1,zIndex:13}));
+    // One popup at a time, opened by a numbered pin.
+    let popup:{id:string;overlay:Overlay}|undefined;
+    const close=()=>{popup?.overlay.setMap(null);popup=undefined;};
+    const open=(step:(typeof surveyGuide.steps)[number],index:number)=>{
+      const same=popup?.id===step.id;
+      close();
+      if(same)return;
+      popup={id:step.id,overlay:new sdk.CustomOverlay({map,position:new sdk.LatLng(...providerMapPoint(step.position)),
+        content:surveyPopup(step,index+1,close),zIndex:30,yAnchor:1.1})};
+    };
+    const pins=surveyGuide.steps.map((step,index)=>{
+      const content=document.createElement("button");
+      content.type="button";content.textContent=String(index+1);
+      content.title=step.title;content.setAttribute("aria-label",index+1+"번 안내: "+step.title);
+      content.style.cssText="width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:"+surveyColor+
+        ";color:#fff;font-weight:700;font-size:12px;cursor:pointer;box-shadow:0 0 4px #000";
+      content.onclick=event=>{event.stopPropagation();sdk.event.preventMap();open(step,index);};
+      // Steps at the same spot (an elevator) are spread so every number stays readable.
+      return new sdk.CustomOverlay({map,position:new sdk.LatLng(...providerMapPoint(step.position)),content,zIndex:16+index,
+        xAnchor:0.5-(surveyGuide.steps.slice(0,index).filter(other=>other.position.join()===step.position.join()).length),yAnchor:0.5});
+    });
+    return ()=>{close();[...lines,...pins].forEach(layer=>layer.setMap(null));};
+  },[instance,surveyGuide]);
+
   const supportMapPoint = supportPosition(supportCenter?.position);
   const [cx,cy] = project(supportMapPoint??externalFrame?.center??center);
   const displayZoom = externalFrame ? zoom*externalFrame.zoom : zoom;
@@ -399,6 +475,7 @@ export default function CampusMap({kakaoKey, data, filters, endpoints, route, ex
         const svg = event.currentTarget, matrix = svg.getScreenCTM();
         if (!matrix) return;
         const p = new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+        if (pin.current) { pin.current(unproject(p.x,p.y)); return; }
         const target = nearest(data.points,unproject(p.x,p.y),16);
         if (target) onPoint(target);
       }}>
@@ -411,6 +488,7 @@ export default function CampusMap({kakaoKey, data, filters, endpoints, route, ex
             event.stopPropagation();
             const matrix = event.currentTarget.ownerSVGElement?.getScreenCTM();
             const p = matrix && new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+            if (p && pin.current) { pin.current(unproject(p.x,p.y)); return; }
             const node = p && nearest([a,b],unproject(p.x,p.y),6);
             if (node) onPoint(node); else onEdge(edge);
           }} />;
@@ -444,6 +522,18 @@ export default function CampusMap({kakaoKey, data, filters, endpoints, route, ex
           const [x,y]=project(mark.point);
           return <g key={i} pointerEvents="none" className="svg-end" aria-label={mark.label}>
             <title>{mark.label}</title><circle cx={x} cy={y} r={8}/><text x={x} y={y+4} textAnchor="middle">?</text>
+          </g>;
+        })}
+      </g>}
+      {surveyGuide&&<g aria-label="현장 조사 구간">
+        {surveyGuide.sections.map((section,i)=><polyline key={i} points={section.geometry.map(p=>project(p).join(",")).join(" ")}
+          fill="none" stroke={surveyColor} strokeWidth={8} strokeDasharray={section.verified?undefined:"5 4"}
+          vectorEffect="non-scaling-stroke" pointerEvents="none"/>)}
+        {surveyGuide.steps.map((step,i)=>{
+          const [x,y]=project(step.position);
+          return <g key={step.id} onClick={event=>{event.stopPropagation();showSurveyStep(step.id);}} style={{cursor:"pointer"}}>
+            <title>{step.title}</title><circle cx={x} cy={y} r={7} fill={surveyColor} stroke="#fff"/>
+            <text x={x} y={y+3} textAnchor="middle" fill="#fff" fontSize={9}>{i+1}</text>
           </g>;
         })}
       </g>}

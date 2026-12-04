@@ -7,13 +7,14 @@ import { formatCoordinates } from "../entry-validation.ts";
 
 export type MapPoint = { id: number; latitude: number; longitude: number; label: string };
 type Coord = { getLat(): number; getLng(): number };
-type KakaoMap = { setCenter(point: Coord): void; relayout(): void };
+export type KakaoMap = { setCenter(point: Coord): void; relayout(): void };
 type Overlay = { setMap(map: KakaoMap | null): void };
 type Listener = (event: { latLng: Coord }) => void;
-type SDK = {
+export type SDK = {
   load(callback: () => void): void;
   LatLng: new (lat: number, lng: number) => Coord;
   Map: new (element: HTMLElement, options: { center: Coord; level: number }) => KakaoMap;
+  Polyline: new (options: Record<string, unknown>) => Overlay;
   CustomOverlay: new (options: Record<string, unknown>) => Overlay;
   event: { addListener(target: KakaoMap, name: string, callback: Listener): void; removeListener(target: KakaoMap, name: string, callback: Listener): void; preventMap(): void };
 };
@@ -22,7 +23,7 @@ type KakaoWindow = Window & { kakao?: { maps: SDK } };
 const CAMPUS = { latitude: 37.5658, longitude: 126.9386 };
 let sdkPromise: Promise<SDK> | undefined;
 
-function loadSDK(key: string) {
+export function loadSDK(key: string) {
   return (sdkPromise ??= new Promise<SDK>((resolve, reject) => {
     const ready = () => {
       const maps = (window as KakaoWindow).kakao?.maps;

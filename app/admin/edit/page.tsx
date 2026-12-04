@@ -32,7 +32,7 @@ export default async function EditPage({ searchParams }: { searchParams: Promise
     }
   }
   return (
-    <main style={{ maxWidth: 960, margin: "0 auto", padding: 24 }}>
+    <main>
       <p><Link href="/admin">← 승인 대기 목록</Link></p>
       <h1>승인 대기 항목 수정 · #{id}</h1>
       <p>저장해도 승인 대기 상태는 그대로입니다. 사진은 승인 대기 목록의 &quot;사진 추가&quot;로 올립니다.</p>
