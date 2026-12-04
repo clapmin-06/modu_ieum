@@ -425,8 +425,7 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
             onUnlinked={place=>{selectUnlinked(place,pick);setDetail(undefined);}}
             pinning={pinSlot===pick}
             onPin={()=>{setPinSlot(current=>current===pick?undefined:pick);showMobile("map");document.getElementById("map-title")?.scrollIntoView({block:"nearest"});}}
-            onClose={closePicker} onSupport={openSupport} onResults={setSearchPins}
-            onMap={()=>{showMobile("map");document.getElementById("map-title")?.scrollIntoView({block:"nearest"});}}/>}
+            onClose={closePicker} onSupport={openSupport} onResults={setSearchPins}/>}
           <p className="route-note">장소를 선택하면 지도에 인근 보행 지점을 표시합니다. 건물 출입구까지의 연결은 확인되지 않았습니다.</p>
           <RouteControls
             canCalculate={!missingSlope&&(usePlaceRouting||!!(data&&endpoints.start&&endpoints.end))}

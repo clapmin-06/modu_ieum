@@ -8,9 +8,9 @@ import { groupPlaces, namedNetworkPlaces, placeTerm, type Place, type PlaceGroup
 import { publicAccessibilityPoints } from "./public-accessibility-points";
 const searchCache=new Map<string,{expires:number;result:{query:string;places:Place[];error?:string}}>();
 
-export function PlacePicker({title,network,onSelect,onUnlinked,onClose,onMap,onSupport,onResults,mapCenter,pinning,onPin}:{
+export function PlacePicker({title,network,onSelect,onUnlinked,onClose,onSupport,onResults,mapCenter,pinning,onPin}:{
   pinning:boolean;onPin():void;
-  title:string;network?:Network;onSelect(place:PlaceGroup):void;onUnlinked(place:Place):void;onClose():void;onMap():void;onSupport():void;
+  title:string;network?:Network;onSelect(place:PlaceGroup):void;onUnlinked(place:Place):void;onClose():void;onSupport():void;
   onResults(places:Place[]):void;
   mapCenter:Position;
 }) {
@@ -95,9 +95,8 @@ export function PlacePicker({title,network,onSelect,onUnlinked,onClose,onMap,onS
       <button type="button" onClick={onClose} aria-label="지점 선택 닫기"><X size={16}/></button>
     </div>
     {pinning&&<p role="status" style={{margin:"4px 0",fontSize:14}}>지도에서 원하는 위치를 누르면 그 자리에 핀이 놓입니다.</p>}
+    <button type="button" className="pin-button" aria-pressed={pinning} onClick={onPin}><MapPin size={18} aria-hidden="true"/> {pinning?"핀 찍기 취소":"지도에 핀 찍어서 선택"}</button>
     <div className="place-picker-actions">
-      <button type="button" className="use-map" onClick={onMap}><MapPin size={14} aria-hidden="true"/> 지도에서 선택</button>
-      <button type="button" className="use-map" aria-pressed={pinning} onClick={onPin}><MapPin size={14} aria-hidden="true"/> {pinning?"핀 찍기 취소":"지도에 핀 찍기"}</button>
       <details className="place-picker-options">
         <summary><SlidersHorizontal size={14} aria-hidden="true"/> 검색 옵션{(facilityFilter!=="all"||category||area)&&<span className="place-filter-active">적용 중</span>}</summary>
         <div className="place-picker-filters">

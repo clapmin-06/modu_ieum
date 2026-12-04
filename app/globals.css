@@ -139,3 +139,6 @@ h1,h2,h3,p{margin:0}button{color:inherit}a{color:inherit}
 button.legend-title{background:none;border:0;padding:2px 5px;min-height:36px;cursor:pointer;justify-content:flex-start}
 .legend-items{display:grid;gap:4px}.legend-items[hidden]{display:none}
 .legend{max-height:calc(100% - 150px);overflow-y:auto}
+.pin-button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;margin-top:8px;border:2px solid #0a64e0;border-radius:10px;background:#0a64e0;color:#fff;font-size:16px;font-weight:800}
+.pin-button:hover{background:#0857c4;border-color:#0857c4}
+.pin-button[aria-pressed=true]{background:#fff;color:#0a64e0}
