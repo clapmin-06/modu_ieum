@@ -3,7 +3,7 @@ import test from "node:test";
 
 process.env.SUPABASE_URL = "https://fake-project.supabase.co";
 process.env.SUPABASE_SECRET_KEY = "sb_secret_test_value";
-const { AdminError, isPhotoTarget, loadPhotos, uploadPhoto } = await import("../app/admin/survey-db.ts");
+const { AdminError, isPhotoTarget, loadPhotos, signedPhotoUrl, uploadPhoto } = await import("../app/admin/survey-db.ts");
 
 const SHA = "a".repeat(64);
 const photo = { data: new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]), sha256: SHA };
@@ -77,31 +77,28 @@ test("if the database record fails, the uploaded file is removed again", async (
   assert.ok(calls.some(c => c.method === "DELETE" && c.path === `/storage/v1/object/survey-photos/node-12/${SHA}.jpg`));
 });
 
-test("photos are grouped by site, node and edge with signed links", async () => {
-  fakeSupabase({
+test("photos are grouped by site, node and edge with links that do not expire", async () => {
+  const calls = fakeSupabase({
     photos: [
-      { photo_id: 10, site_id: 3, node_id: null, edge_id: null, storage_path: "site-3/a.jpg" },
-      { photo_id: 11, site_id: null, node_id: 5, edge_id: null, storage_path: "node-5/a.jpg" },
-      { photo_id: 12, site_id: null, node_id: 5, edge_id: null, storage_path: "node-5/b.jpg" },
-      { photo_id: 13, site_id: null, node_id: null, edge_id: 9, storage_path: "edge-9/a.jpg" },
-      { photo_id: 14, site_id: null, node_id: null, edge_id: null, storage_path: "legacy/a.jpg" },
-    ],
-    signed: [
-      { path: "site-3/a.jpg", signedURL: "/object/sign/survey-photos/site-3/a.jpg?token=t1" },
-      { path: "node-5/a.jpg", signedURL: "/object/sign/survey-photos/node-5/a.jpg?token=t2" },
-      { path: "node-5/b.jpg", signedURL: null, error: "nope" },
-      { path: "edge-9/a.jpg", signedURL: "/object/sign/survey-photos/edge-9/a.jpg?token=t3" },
+      { photo_id: 10, site_id: 3, node_id: null, edge_id: null },
+      { photo_id: 11, site_id: null, node_id: 5, edge_id: null },
+      { photo_id: 12, site_id: null, node_id: 5, edge_id: null },
+      { photo_id: 13, site_id: null, node_id: null, edge_id: 9 },
+      { photo_id: 14, site_id: null, node_id: null, edge_id: null },
     ],
   });
   const result = await loadPhotos();
   assert.deepEqual(Object.keys(result).sort(), ["edge:9", "node:5", "site:3"], "photos without a site/node/edge are ignored");
   assert.equal(result["node:5"].length, 2);
-  assert.equal(result["site:3"][0].url, "https://fake-project.supabase.co/storage/v1/object/sign/survey-photos/site-3/a.jpg?token=t1");
-  assert.equal(result["node:5"][1].url, null, "a photo whose link could not be made is shown as unavailable");
+  assert.equal(result["site:3"][0].url, "/api/admin/photos/10");
+  assert.ok(!calls.some(c => c.path.startsWith("/storage/")), "nothing is signed until a picture is requested");
 });
 
-test("photos still load when signing links fails", async () => {
-  fakeSupabase({ photos: [{ photo_id: 10, site_id: 3, node_id: null, edge_id: null, storage_path: "site-3/a.jpg" }], signFails: true });
-  const result = await loadPhotos();
-  assert.equal(result["site:3"][0].url, null);
+test("a photo link is signed when requested", async () => {
+  fakeSupabase({ photos: [{ storage_path: "site-3/a.jpg" }], signed: { signedURL: "/object/sign/survey-photos/site-3/a.jpg?token=t1" } });
+  assert.equal(await signedPhotoUrl(10), "https://fake-project.supabase.co/storage/v1/object/sign/survey-photos/site-3/a.jpg?token=t1");
+  fakeSupabase({ photos: [] });
+  await rejects(signedPhotoUrl(99), 404, /사진/);
+  fakeSupabase({ photos: [{ storage_path: "site-3/a.jpg" }], signFails: true });
+  await rejects(signedPhotoUrl(10), 502, /링크/);
 });

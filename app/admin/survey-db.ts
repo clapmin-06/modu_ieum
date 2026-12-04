@@ -211,7 +211,7 @@ const photoTargets = {
   edge: { group: "edges", column: "edge_id", label: "구간" },
 } as const;
 export const isPhotoTarget = (value: unknown): value is PhotoTarget => typeof value === "string" && Object.hasOwn(photoTargets, value);
-export type Photo = { id: number; url: string | null; published: boolean };
+export type Photo = { id: number; url: string; published: boolean };
 
 /** Publishing records that a reviewer looked at the photo and saw no faces or licence plates. */
 export async function setPhotoPublished(id: number, published: boolean) {
@@ -256,33 +256,28 @@ export async function uploadPhoto(target: PhotoTarget, id: number, photo: { data
   }
 }
 
-async function signPaths(paths: string[]) {
-  const urls = new Map<string, string | null>();
-  if (!paths.length) return urls;
+/** A fresh short-lived link for one photo, made at the moment the browser asks for the picture. */
+export async function signedPhotoUrl(id: number) {
+  const rows = await rest<{ storage_path: string }[]>("moduieum_survey_photos", { select: "storage_path", photo_id: "eq." + id });
+  if (!rows.length) throw new AdminError("사진을 찾을 수 없습니다.", 404);
   const { endpoint } = connection();
-  const res = await storage("object/sign/" + BUCKET, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS, paths }),
+  const res = await storage("object/sign/" + BUCKET + "/" + rows[0].storage_path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS }),
   });
   if (!res.ok) throw new AdminError("사진 링크를 만들지 못했습니다 (HTTP " + res.status + ").", 502);
-  for (const item of (await res.json()) as { path?: string; signedURL?: string | null }[])
-    if (item.path) urls.set(item.path, item.signedURL ? new URL("/storage/v1" + item.signedURL, endpoint).toString() : null);
-  return urls;
+  const { signedURL } = (await res.json()) as { signedURL?: string };
+  if (!signedURL) throw new AdminError("사진 링크를 만들지 못했습니다.", 502);
+  return new URL("/storage/v1" + signedURL, endpoint).toString();
 }
 
-/** Photos for the approval screen, keyed "site:3", "node:12", "edge:7", each with a short-lived link. */
+/** Photos for the approval screen, keyed "site:3", "node:12", "edge:7", each with a local link that never expires. */
 export async function loadPhotos(): Promise<Record<string, Photo[]>> {
-  const photos = await rest<{ photo_id: number; site_id: number | null; node_id: number | null; edge_id: number | null; storage_path: string; faces_or_plates_checked: boolean }[]>(
-    "moduieum_survey_photos", { select: "photo_id,site_id,node_id,edge_id,storage_path,faces_or_plates_checked", order: "photo_id.asc", limit: "2000" });
-  let urls = new Map<string, string | null>();
-  try {
-    urls = await signPaths(photos.slice(0, 300).map(photo => photo.storage_path));
-  } catch {
-    // The screen still works without thumbnails; photos just show as unavailable.
-  }
+  const photos = await rest<{ photo_id: number; site_id: number | null; node_id: number | null; edge_id: number | null; faces_or_plates_checked: boolean }[]>(
+    "moduieum_survey_photos", { select: "photo_id,site_id,node_id,edge_id,faces_or_plates_checked", order: "photo_id.asc", limit: "2000" });
   const result: Record<string, Photo[]> = {};
   for (const photo of photos) {
     const key = photo.site_id ? "site:" + photo.site_id : photo.node_id ? "node:" + photo.node_id : photo.edge_id ? "edge:" + photo.edge_id : null;
-    if (key) (result[key] ??= []).push({ id: photo.photo_id, url: urls.get(photo.storage_path) ?? null, published: photo.faces_or_plates_checked === true });
+    if (key) (result[key] ??= []).push({ id: photo.photo_id, url: "/api/admin/photos/" + photo.photo_id, published: photo.faces_or_plates_checked === true });
   }
   return result;
 }

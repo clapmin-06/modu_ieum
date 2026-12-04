@@ -41,13 +41,11 @@ function Photos({ photos }: { photos: Photo[] }) {
   if (!photos.length) return <p style={{ margin: "4px 0" }}>첨부된 사진이 없습니다.</p>;
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "8px 0" }}>
-      {photos.map(photo => photo.url
-        ? <span key={photo.id} style={{ display: "grid", gap: 4 }}><a href={photo.url} target="_blank" rel="noreferrer" title="새 창에서 크게 보기 (링크는 10분 뒤 만료)">
-            {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed storage URL */}
+      {photos.map(photo => <span key={photo.id} style={{ display: "grid", gap: 4 }}><a href={photo.url} target="_blank" title="새 창에서 크게 보기">
+            {/* eslint-disable-next-line @next/next/no-img-element -- redirects to a short-lived signed storage URL */}
             <img src={photo.url} alt={`현장 사진 #${photo.id}`} loading="lazy" width={160} height={120}
               style={{ objectFit: "cover", borderRadius: 6, border: "1px solid #c9ced6" }} />
-          </a><PublishToggle id={photo.id} published={photo.published} /></span>
-        : <span key={photo.id}>사진 #{photo.id} (링크를 만들지 못했습니다)</span>)}
+          </a><PublishToggle id={photo.id} published={photo.published} /></span>)}
     </div>
   );
 }
