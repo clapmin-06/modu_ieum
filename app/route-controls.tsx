@@ -11,6 +11,7 @@ type Props = {
   result?:ReturnType<typeof planRoute>;
   onConditions(patch:Partial<Conditions>):void; onProfile(profile:Props["profile"]):void;
   onCalculate():void;
+  departAt:string; onDepartAt(value:string):void;
 };
 
 export function RouteControls(props:Props) {
@@ -43,6 +44,8 @@ export function RouteControls(props:Props) {
             onChange={e=>props.onConditions({allowDetour:e.target.checked?false:null})}/> 같은 등급 최단 후보 대비 15% 이내만</label>}
           <label><input type="checkbox" disabled={conditions.wheelchair===true} checked={conditions.wheelchair!==true&&conditions.avoidSteps!==true}
             onChange={e=>props.onConditions({avoidSteps:!e.target.checked})}/> 계단 허용</label>
+          <label><input type="checkbox" checked={conditions.preferElevator===true}
+            onChange={e=>props.onConditions({preferElevator:e.target.checked?true:null})}/> 엘리베이터 포함 희망</label>
           <label>최대 경사 (%)<input type="number" min="0" step="any" placeholder="제한 없음" value={conditions.maxSlope??""}
             onChange={e=>props.onConditions({maxSlope:e.target.value===""?null:Number(e.target.value),avoidSteep:e.target.value===""?null:true})}/></label>
           {conditions.wheelchair===true&&<>
@@ -53,6 +56,12 @@ export function RouteControls(props:Props) {
           </>}
           <label>최대 이동 거리 (m)<input type="number" min="0" step="any" placeholder="제한 없음" value={conditions.maxDistance??""}
             onChange={e=>props.onConditions({maxDistance:e.target.value===""?null:Number(e.target.value)})}/></label>
+        </div>
+        <div className="route-options">
+          <label>출발 시각 (한국 시간)<input type="datetime-local" value={props.departAt}
+            onChange={e=>props.onDepartAt(e.target.value)}/></label>
+          {props.departAt&&<button type="button" className="chat-recalculate" onClick={()=>props.onDepartAt("")}>지금 출발로 되돌리기</button>}
+          <small>건물 출입 시간(요일·시각)에 따라 이용할 수 있는 경로가 달라집니다. 비워 두면 현재 시각입니다.</small>
         </div>
         {conditions.avoidSteep===true&&conditions.maxSlope===null&&
           <button type="button" className="chat-recalculate" onClick={()=>props.onConditions({avoidSteep:false})}>경사 수치 제한 없이 계산</button>}

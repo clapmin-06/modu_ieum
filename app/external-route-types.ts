@@ -19,6 +19,9 @@ export type ExternalSearchInput = {
   allowApproach?:boolean;
   allowDetour?:boolean;
   walkingAid?:boolean;
+  preferElevator?:boolean;
+  /** Korea-time "YYYY-MM-DDTHH:mm" the trip starts; opening hours are checked at this moment. Omitted means now. */
+  departAt?:string;
 };
 export type DisplayLastMeter = {
   status:ConnectionStatus; representativePoint:Position|null; entrancePoint:Position|null; providerSnappedPoint:Position|null;
@@ -45,6 +48,7 @@ export type DisplayRoute = {
   obstacleEvidenceCoverage?:number;
   observedObstacles?:number;
   recordedProvider?:boolean;
+  usesElevator?:boolean;
   movement?:{status:MovementStatus;originType:EndpointType;destinationType:EndpointType;facilityEntryVerified:false;
     outdoor:{meters:number;estimatedSeconds:number;source:string;failedChecks:CheckName[];unresolvedChecks:CheckName[]};
     destinationEntry:"not_requested"|"unverified"|"restricted";originAccess:"connected"|"unverified"};
@@ -53,6 +57,7 @@ export type ExternalSearchResponse = {
   routes: DisplayRoute[];
   providers: { provider: string; status: string; attempted: boolean; elapsedMs: number }[];
   reason?: string;
+  notice?: string;
   movementStatus?:MovementStatus;
   rejectedChecks?:CheckName[];
   providerRejected?:number;

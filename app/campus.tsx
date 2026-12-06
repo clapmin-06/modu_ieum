@@ -48,6 +48,7 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
   const [outdoorScope,setOutdoorScope]=useState<string>();
   const [external,setExternal] = useState<{key:string;pending:boolean;response?:ExternalSearchResponse;error?:string}>();
   const [externalChoice,setExternalChoice] = useState<string|null>();
+  const [departAt,setDepartAt]=useState("");
   const [alternateRequest,setAlternateRequest]=useState<string>();
   const [profileResult,setProfileResult]=useState<{key:string;text:string}>();
   const externalRequest=useRef<AbortController|null>(null);
@@ -152,7 +153,7 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
       : undefined;
     const compare=(profile:"solo"|"accompanied")=>{
       const alternative=profileConditions(travel,profile);
-      const fields=["wheelchair","avoidSteps","avoidSteep","maxSlope","maxDistance","wheelchairMode","wheelchairType","maxKerbMeters","minWidthMeters"] as const;
+      const fields=["wheelchair","avoidSteps","avoidSteep","maxSlope","maxDistance","wheelchairMode","wheelchairType","maxKerbMeters","minWidthMeters","preferElevator"] as const;
       if(fields.every(key=>alternative[key]===conditions[key])) return {conditions:alternative,result};
       const context=routeInput(alternative,points,picked);
       return {conditions:alternative,result:context.ready&&data?planRoute(data,context.start.id,context.end.id,context.options):undefined};
@@ -199,7 +200,7 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
     {position:destination.position,type:"PLACE_APPROACH" as const}:destination,allowApproach:true,wheelchair:c.wheelchair===true,
     avoidSteps:c.avoidSteps===true,wheelchairMode:c.wheelchair===true?c.wheelchairMode??"balanced":undefined,
     verifiedOnly:c.wheelchair===true&&c.wheelchairMode==="verified",allowDetour:c.allowDetour??undefined,
-    walkingAid:c.walkingAid??undefined,maxSlope:c.maxSlope??undefined,maxDistance:c.maxDistance??undefined,
+    walkingAid:c.walkingAid??undefined,preferElevator:c.preferElevator===true?true:undefined,departAt:departAt||undefined,maxSlope:c.maxSlope??undefined,maxDistance:c.maxDistance??undefined,
     wheelchairType:c.wheelchairType??undefined,maxKerbMeters:c.maxKerbMeters??undefined,minWidthMeters:c.minWidthMeters??undefined});
   const externalPayload=JSON.stringify(routePayload(travel.conditions));
   const autoAlternate=alternateRequest===externalPayload;
@@ -432,6 +433,7 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
             calculating={shownExternal?.pending===true}
             conditions={travel.conditions} profile={travel.profile} question={question}
             result={displayExternal?undefined:result}
+            departAt={departAt} onDepartAt={setDepartAt}
             onConditions={changeConditions} onProfile={chooseProfile}
             onCalculate={()=>{
               if(origin&&destination&&(usePlaceRouting||readyForWheelchair||readyForOutdoor||!route)){void findExternal(true);return;}
@@ -462,6 +464,7 @@ export default function Campus({kakaoKey}: {kakaoKey: string}) {
                 </li>)}
               </ol>
             </section>}
+            {shownExternal?.response?.notice&&<p className="route-note" role="status">{shownExternal.response.notice}</p>}
             {shownExternal?.pending&&<p role="status">보행 후보를 계산 중입니다.</p>}
             {shownExternal?.error&&<p className="route-note" role="status">{shownExternal.error}</p>}
             {shownExternal?.response?.routes.length===0&&<p className="route-note" role="status">

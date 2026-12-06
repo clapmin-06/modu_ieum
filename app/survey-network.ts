@@ -27,6 +27,13 @@ const openNow = (rule: string | null, at: Date) => !rule?.trim() || entranceOpen
 const combine = (values: (Verdict | undefined)[]): Verdict =>
   values.includes(false) ? false : values.every(value => value === true) ? true : null;
 
+/** Verified survey entrances and landings whose recorded hours exclude `at`, so routes through them are left out. */
+export function closedSurveyPlaces(survey: SurveyData, at: Date) {
+  const sites = new Set(survey.sites.filter(s => s.verification_status === "verified").map(s => s.site_id));
+  return survey.nodes.filter(n => n.verification_status === "verified" && sites.has(n.site_id) && !blockedAccess.has(n.access_policy) &&
+    n.opening_hours?.trim() && !openNow(n.opening_hours, at)).map(n => ({ name: n.name, hours: n.opening_hours! }));
+}
+
 export function mergeSurvey<T extends { points: Point[]; edges: Edge[] }>(graph: T, survey: SurveyData, at: Date): T {
   const sites = new Set(survey.sites.filter(s => s.verification_status === "verified").map(s => s.site_id));
   const nodes = new Map(survey.nodes

@@ -18,6 +18,7 @@ Only copy explicitly named starting and ending locations, without inventing or g
 Distances can be converted to meters from explicitly given units. Never invent numbers, verification, accessibility, or route geometry.
 Set wheelchairMode to verified, uncertainty_minimized, balanced, or distance_first only for a clearly expressed route preference. "불확실한 길을 최대한 피하고 싶어" means uncertainty_minimized, not verified-only. "조금 돌아가도 괜찮아" means allowDetour true; do not invent a distance limit or infer an unrelated preference.
 Set wheelchairType to manual or powered only if explicitly described. Never infer thresholds from wheelchair type.
+Set preferElevator true only when the user explicitly wants a route that includes an elevator ("엘리베이터로 가고 싶어"); it is a preference, not a requirement.
 Set walkingAid only for an explicit walking aid such as a walker or cane. Do not infer any limits from the aid or companion.
 Only capture explicit maximum curb height and minimum clear width; convert explicitly given mm/cm/m to meters.
 If multiple conflicting options appear and no single current value is clear, leave that condition null.`;

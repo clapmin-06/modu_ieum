@@ -11,8 +11,8 @@ type Travel = {
   conditions:Conditions;
 };
 
-function constraints({wheelchair,avoidSteps,avoidSteep,maxSlope,maxDistance,wheelchairMode,allowDetour,wheelchairType,maxKerbMeters,minWidthMeters,walkingAid}:Conditions):Constraints {
-  return {wheelchair,avoidSteps,avoidSteep,maxSlope,maxDistance,wheelchairMode,allowDetour,wheelchairType,maxKerbMeters,minWidthMeters,walkingAid};
+function constraints({wheelchair,avoidSteps,avoidSteep,maxSlope,maxDistance,wheelchairMode,allowDetour,wheelchairType,maxKerbMeters,minWidthMeters,walkingAid,preferElevator}:Conditions):Constraints {
+  return {wheelchair,avoidSteps,avoidSteep,maxSlope,maxDistance,wheelchairMode,allowDetour,wheelchairType,maxKerbMeters,minWidthMeters,walkingAid,preferElevator};
 }
 export function createTravel():Travel {
   return {points:{},profiles:{},profile:"solo",conditions:{...emptyConditions}};

@@ -9,12 +9,12 @@ export type Conditions = {
   maxSlope: number | null; maxDistance: number | null;
   companionship: "solo" | "accompanied" | null;
   wheelchairMode?: WheelchairMode|null; allowDetour?:boolean|null;
-  walkingAid?:boolean|null;
+  walkingAid?:boolean|null; preferElevator?:boolean|null;
   wheelchairType?:WheelchairType|null; maxKerbMeters?:number|null; minWidthMeters?:number|null;
 };
 export const emptyConditions: Conditions = {
   origin:null,destination:null,wheelchair:null,avoidSteps:null,avoidSteep:null,
-  maxSlope:null,maxDistance:null,companionship:null,wheelchairMode:null,allowDetour:null,wheelchairType:null,maxKerbMeters:null,minWidthMeters:null,walkingAid:null,
+  maxSlope:null,maxDistance:null,companionship:null,wheelchairMode:null,allowDetour:null,wheelchairType:null,maxKerbMeters:null,minWidthMeters:null,walkingAid:null,preferElevator:null,
 };
 
 export const conditionsSchema = {
@@ -31,6 +31,7 @@ export const conditionsSchema = {
     wheelchairMode:{type:["string","null"],enum:[...Object.keys(wheelchairModes),null]},
     allowDetour:{type:["boolean","null"]},
     walkingAid:{type:["boolean","null"]},
+    preferElevator:{type:["boolean","null"],description:"Only when the user explicitly wants a route that uses elevators."},
     wheelchairType:{type:["string","null"],enum:["manual","powered",null]},
     maxKerbMeters:{type:["number","null"],description:"Only explicit maximum curb/threshold height converted to meters."},
     minWidthMeters:{type:["number","null"],description:"Only explicit minimum clear width converted to meters."},
@@ -49,6 +50,7 @@ export function validateConditions(value: unknown): Conditions | null {
   }
   if (r.allowDetour!=null&&typeof r.allowDetour!=="boolean") return null;
   if (r.walkingAid!=null&&typeof r.walkingAid!=="boolean") return null;
+  if (r.preferElevator!=null&&typeof r.preferElevator!=="boolean") return null;
   for (const key of ["origin","destination"]) {
     if (r[key]!==null && (typeof r[key]!=="string" || !r[key].trim() || r[key].length>160)) return null;
   }
@@ -92,7 +94,7 @@ export function routeInput(c: Conditions, points: Point[], selected: {start?:Poi
     allowSteps:c.avoidSteps===null?undefined:!c.avoidSteps,
     maxSlope:c.maxSlope??undefined,maxDistance:c.maxDistance??undefined,
     maxKerbMeters:c.maxKerbMeters??undefined,minWidthMeters:c.minWidthMeters??undefined,
-    wheelchairType:c.wheelchairType??undefined,personalized:true,
+    wheelchairType:c.wheelchairType??undefined,preferElevator:c.preferElevator===true?true:undefined,personalized:true,
   };
   return {ready:true as const,start,end,options};
 }

@@ -1,5 +1,5 @@
 import { surveyGuide } from "../../survey-guide.ts";
-import { approvedSurvey, mergeSurvey, type SurveyData } from "../../survey-network.ts";
+import { approvedSurvey, closedSurveyPlaces, mergeSurvey, type SurveyData } from "../../survey-network.ts";
 import { parseExternalSearch } from "../../external-input";
 import { readBoundedJson, RequestBodyTooLarge } from "../../request-body";
 import { requestExternal } from "../../external-providers";
@@ -30,9 +30,10 @@ const snapshot="2026-11-29T13:30:21Z";
 type Ranked={display:DisplayRoute;cost:number};
 const full=(candidate:DisplayRoute)=>candidate.originConnected&&candidate.destinationConnected;
 
-function alternatives(items:Ranked[]){
+function alternatives(items:Ranked[],preferElevator=false){
   const unique=[...new Map(items.map(item=>[item.display.id,item])).values()];
-  const byCost=[...unique].sort((a,b)=>Number(full(b.display))-Number(full(a.display))||a.cost-b.cost||
+  const lift=(item:Ranked)=>preferElevator&&item.display.usesElevator?1:0;
+  const byCost=[...unique].sort((a,b)=>Number(full(b.display))-Number(full(a.display))||lift(b)-lift(a)||a.cost-b.cost||
     a.display.distance-b.display.distance);
   const byDistance=[...unique].sort((a,b)=>a.display.distance-b.display.distance);
   const byEvidence=[...unique].sort((a,b)=>(a.display.evidenceScore??1)-(b.display.evidenceScore??1)||
@@ -110,14 +111,14 @@ export async function POST(request:Request) {
   const settings=input;
   try{
     const replayAt=input.localOnly?process.env.MODUIEUM_ROUTE_REPLAY_AT:undefined;
-    const base=await phase7Graph(),at=new Date(replayAt??Date.now());
+    const base=await phase7Graph(),at=new Date(replayAt??(input.departAt?input.departAt+":00+09:00":Date.now()));
     // Offline replays must stay reproducible, so they never read live survey data.
     const survey=replayAt?null:await approvedSurvey();
     const candidate=withSurvey(base,survey,at);
     const dimensions={maxKerbMeters:input.maxKerbMeters,minWidthMeters:input.minWidthMeters};
     const options={wheelchair:input.wheelchair,wheelchairType:input.wheelchairType,personalized:true,...dimensions,
       wheelchairMode:input.wheelchair?(input.verifiedOnly?"verified" as const:input.wheelchairMode??"balanced"):undefined,
-      allowSteps:!input.avoidSteps,maxSlope:input.maxSlope,maxDistance:input.maxDistance};
+      allowSteps:!input.avoidSteps,preferElevator:input.preferElevator,maxSlope:input.maxSlope,maxDistance:input.maxDistance};
     const schedule=new Map<string,boolean>();
     const closed=(tags:{opening_hours?:string})=>{
       const rule=tags.opening_hours;
@@ -271,6 +272,7 @@ export async function POST(request:Request) {
               warnings:[secondary?.primary||extra?.length?"근거 확장 그래프":"OSM 후보 스냅샷",
                 ...(surveyed?["건물 내부 통과 구간 포함 · 현장 조사 자료, 바깥 길 연결부는 미확인"]:[])],attribution:"© OpenStreetMap contributors",
               lastMeter:{origin,destination},evidenceScore:knowledge.score,
+              usesElevator:local.segments.some(s=>s.type=="elevator"),
               routeAssessment:assessRouteEvidence(local.segments.flatMap(s=>s.passage?[s.passage]:[]),{
                 originConnected:documentedConnection(origin.status),destinationConnected:documentedConnection(destination.status),
                 allFactsVerified:local.verification.unverified===0&&knowledge.score===0,
@@ -351,7 +353,7 @@ export async function POST(request:Request) {
             failedChecks:route.routeAssessment?.failed??[],unresolvedChecks:route.routeAssessment?.unresolved??[]}};
         if(approachOnly)route.destinationConnected=false;
       }
-      if(!input.wheelchair)return {routes:alternatives(itemsForRanking)};
+      if(!input.wheelchair)return {routes:alternatives(itemsForRanking,input!.preferElevator)};
       const started=performance.now();
       const result=rankWheelchairRoutes(itemsForRanking.map(item=>item.display),input!.wheelchairMode,input!.allowDetour);
       timing.ranking=(timing.ranking??0)+performance.now()-started;
@@ -413,6 +415,7 @@ export async function POST(request:Request) {
           distance:route.distanceMeters,seconds:route.durationSeconds,unknownRatio:item.unknownRatio,
           originConnected:documentedConnection(origin.status),destinationConnected:documentedConnection(destination.status),
           lastMeter:{origin,destination},knownSteps,
+          usesElevator:item.segments.some(s=>s.passage?.checks.elevatorOperation!==undefined),
           routeAssessment:assessRouteEvidence(item.segments.flatMap(s=>s.passage?[s.passage]:[]),{
             originConnected:documentedConnection(origin.status),destinationConnected:documentedConnection(destination.status),allFactsVerified:false,
             segmentDistances:item.segments.map(s=>s.distanceMeters),
@@ -474,7 +477,11 @@ export async function POST(request:Request) {
       if(items.length)codes.push("RANKING_REJECTED");
     }
     const unavailable=providers.every(p=>p.status==="unconfigured");
-    return respond({...ranked,...tracePayload,movementStatus:routes[0]?.movement?.status??(restrictedApproach?"blocked":"no_route"),
+    // Surveyed entrances are only usable during their recorded hours; say so instead of silently skipping the elevator route.
+    const closedPlaces=input.preferElevator&&survey&&!routes.some(route=>route.usesElevator)?closedSurveyPlaces(survey,at):[];
+    const notice=closedPlaces.length?"엘리베이터가 있는 건물 내부 경로는 "+(input.departAt?"선택한 출발 시각에":"현재 시각에")+" 이용할 수 없어 제외했습니다. 출입 가능 시간: "+
+      [...new Set(closedPlaces.map(place=>place.hours))].join(", "):undefined;
+    return respond({...ranked,notice,...tracePayload,movementStatus:routes[0]?.movement?.status??(restrictedApproach?"blocked":"no_route"),
       failureCodes:[...new Set(codes)],providerRejected,providers,rejectedChecks:[...rejectedChecks],diagnostics:routes.length?undefined:diagnose(),reason:routes.length?undefined:
       codes.includes("OUTDOOR_NETWORK_NOT_FOUND")?"선택 위치 주변에서 이 조건에 맞는 실외 보행망 접속 후보를 찾지 못했습니다.":
       codes.includes("ENTRANCE_SNAP_FAILED")?"선택한 위치와 이어지는 보행 접속점을 확인하지 못했습니다.":

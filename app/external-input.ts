@@ -28,7 +28,7 @@ export function parseExternalSearch(value:unknown): ExternalSearchInput|null {
   if(!record(value))return null;
   const origin=endpoint(value.origin), destination=endpoint(value.destination);
   if(!origin||!destination||(origin.position[0]===destination.position[0]&&origin.position[1]===destination.position[1]))return null;
-  for(const key of ["wheelchair","avoidSteps","verifiedOnly","localOnly","allowApproach","allowDetour","walkingAid"])
+  for(const key of ["wheelchair","avoidSteps","verifiedOnly","localOnly","allowApproach","allowDetour","walkingAid","preferElevator"])
     if(value[key]!==undefined&&typeof value[key]!=="boolean")return null;
   const mode=value.wheelchairMode;
   if(mode!==undefined&&(typeof mode!=="string"||!["verified","balanced","uncertainty_minimized","distance_first"].includes(mode)))return null;
@@ -40,12 +40,15 @@ export function parseExternalSearch(value:unknown): ExternalSearchInput|null {
   };
   const maxSlope=limit("maxSlope",100),maxDistance=limit("maxDistance",30000);
   const maxKerbMeters=limit("maxKerbMeters",10),minWidthMeters=limit("minWidthMeters",50);
+  const departAt=value.departAt;
+  if(departAt!==undefined&&(typeof departAt!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(departAt)||
+    !Number.isFinite(Date.parse(departAt+":00+09:00"))))return null;
   const wheelchairType=value.wheelchairType;
   if(wheelchairType!==undefined&&wheelchairType!=="manual"&&wheelchairType!=="powered")return null;
   if(maxKerbMeters===null||minWidthMeters===null)return null;
   if(maxSlope===null||maxDistance===null)return null;
   return {origin,destination,wheelchair:value.wheelchair===true,avoidSteps:value.avoidSteps===true,
     verifiedOnly:value.verifiedOnly===true||mode==="verified",localOnly:value.localOnly===true,allowApproach:value.allowApproach===true,
-    allowDetour:value.allowDetour as boolean|undefined,walkingAid:value.walkingAid as boolean|undefined,
+    allowDetour:value.allowDetour as boolean|undefined,walkingAid:value.walkingAid as boolean|undefined,preferElevator:value.preferElevator===true,departAt,
     wheelchairMode:mode as WheelchairMode|undefined,maxSlope,maxDistance,maxKerbMeters,minWidthMeters,wheelchairType};
 }

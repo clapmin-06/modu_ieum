@@ -3,7 +3,9 @@ import { checkPassage, factsFromEdge, type PassageLimits, type WheelchairType } 
 import { assessWheelchair, uncertaintySummary, wheelchairCost, wheelchairModes, type AccessEvidence, type WheelchairMode } from "./wheelchair.ts";
 
 export type Options = PassageLimits & { allowSteps?: boolean; maxDistance?: number; wheelchairMode?: WheelchairMode;
-  wheelchairType?:WheelchairType; personalized?:boolean };
+  wheelchairType?:WheelchairType; personalized?:boolean;
+  /** Soft preference: elevator hops are nearly free and stairs are costly, but nothing is excluded. */
+  preferElevator?:boolean };
 export type Failure = "endpoint" | "same" | "invalid" | "isolated" | "disconnected" | "direction" | "access" | "steps" | "wheelchair" | "unverified" | "slope" | "dimensions" | "distance";
 type Arc = { from: string; to: string; edge: Edge; slope: number | null; evidence?: AccessEvidence; passage?:ReturnType<typeof checkPassage> };
 type Path = { arcs: Arc[]; distance: number };
@@ -68,6 +70,17 @@ class Queue {
 }
 
 export type ArcCost = (arc: Readonly<Arc>) => number;
+
+const elevatorArc = (arc: Readonly<Arc>) => arc.edge.highway === "elevator";
+// Elevator hops are short, so the nudge must come from penalising the alternatives.
+function withElevatorPreference(options: Options, cost?: ArcCost): ArcCost | undefined {
+  if (!options.preferElevator) return cost;
+  return arc => {
+    const base = cost ? cost(arc) : arc.edge.distance;
+    if (elevatorArc(arc)) return base * 0.1;
+    return arc.edge.highway === "steps" ? base * 6 + 30 : base;
+  };
+}
 
 function search(graph:Map<string,Arc[]>, start:string|readonly string[], limit:number,
   end?:string|ReadonlySet<string>, banned?:Arc, cost?:ArcCost, heuristic?:(node:string)=>number) {
@@ -212,7 +225,8 @@ export function prepareRouting(network: Graph, options: Options = {}) {
   }
   if (!Number.isFinite(scale)) scale=0;
 
-  function route(starts:string[], ends:string[], limit=Infinity, cost?:ArcCost, useAStar=false) {
+  function route(starts:string[], ends:string[], limit=Infinity, baseCost?:ArcCost, useAStar=false) {
+    const cost=withElevatorPreference(options,baseCost);
     const origins = [...new Set(starts)].filter(id=>positions.has(id));
     const targets = new Set(ends.filter(id=>positions.has(id)&&!origins.includes(id)));
     if (!origins.length||!targets.size) return;
@@ -256,8 +270,8 @@ export function prepareRouting(network: Graph, options: Options = {}) {
     if (!positions.has(start)||!positions.has(end)||start===end) return [];
     const limit=options.maxDistance??Infinity;
     const mode=options.wheelchairMode??"balanced";
-    const cost:ArcCost|undefined=options.wheelchair&&mode!=="verified"
-      ? arc=>wheelchairCost(arc.edge.distance,arc.evidence!,mode):undefined;
+    const cost:ArcCost|undefined=withElevatorPreference(options,options.wheelchair&&mode!=="verified"
+      ? arc=>wheelchairCost(arc.edge.distance,arc.evidence!,mode):undefined);
     const first=shortest(graph,start,end,limit,undefined,cost);
     if(!first)return [];
     if(firstOnly)return [summarize(first,positions,options)];
@@ -287,9 +301,9 @@ export function planRoute(network: Pick<Network,"points"|"edges">, start: string
   const {undirected,directed,allowed,stairs,wheelchair,slopes,dimensions,eligible,strict} = buildGraph(network,options,positions);
   const limit = options.maxDistance ?? Infinity;
   const mode=options.wheelchair?options.wheelchairMode:undefined;
-  const known = !mode||mode==="verified"?shortest(strict,start,end,limit):undefined;
-  const primary = mode==="verified"?known : known??shortest(eligible,start,end,limit,undefined,
-    mode?arc=>wheelchairCost(arc.edge.distance,arc.evidence!,mode):undefined);
+  const cost=withElevatorPreference(options,mode?arc=>wheelchairCost(arc.edge.distance,arc.evidence!,mode):undefined);
+  const known = !mode||mode==="verified"?shortest(strict,start,end,limit,undefined,cost):undefined;
+  const primary = mode==="verified"?known : known??shortest(eligible,start,end,limit,undefined,cost);
   if(mode==="verified"&&!primary&&shortest(eligible,start,end,limit))return {reason:"unverified"};
   if (primary) {
     const other = mode ? undefined : (known && alternate(strict,primary,start,end,limit)) ?? alternate(eligible,primary,start,end,limit);
