@@ -4,6 +4,7 @@ import { routeFailures, type Conditions } from "./mobility-chat";
 import { wheelchairModes, type WheelchairMode } from "./wheelchair";
 import type { planRoute } from "./routing";
 import { routeSources } from "./travel-state";
+import { DepartureTime } from "./departure-time";
 
 type Props = {
   canCalculate:boolean; calculating:boolean;
@@ -57,12 +58,7 @@ export function RouteControls(props:Props) {
           <label>최대 이동 거리 (m)<input type="number" min="0" step="any" placeholder="제한 없음" value={conditions.maxDistance??""}
             onChange={e=>props.onConditions({maxDistance:e.target.value===""?null:Number(e.target.value)})}/></label>
         </div>
-        <div className="route-options">
-          <label>출발 시각 (한국 시간)<input type="datetime-local" value={props.departAt}
-            onChange={e=>props.onDepartAt(e.target.value)}/></label>
-          {props.departAt&&<button type="button" className="chat-recalculate" onClick={()=>props.onDepartAt("")}>지금 출발로 되돌리기</button>}
-          <small>건물 출입 시간(요일·시각)에 따라 이용할 수 있는 경로가 달라집니다. 비워 두면 현재 시각입니다.</small>
-        </div>
+        <DepartureTime value={props.departAt} onChange={props.onDepartAt}/>
         {conditions.avoidSteep===true&&conditions.maxSlope===null&&
           <button type="button" className="chat-recalculate" onClick={()=>props.onConditions({avoidSteep:false})}>경사 수치 제한 없이 계산</button>}
       </fieldset>

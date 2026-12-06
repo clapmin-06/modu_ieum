@@ -142,3 +142,13 @@ button.legend-title{background:none;border:0;padding:2px 5px;min-height:36px;cur
 .pin-button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;margin-top:8px;border:2px solid #0a64e0;border-radius:10px;background:#0a64e0;color:#fff;font-size:16px;font-weight:800}
 .pin-button:hover{background:#0857c4;border-color:#0857c4}
 .pin-button[aria-pressed=true]{background:#fff;color:#0a64e0}
+
+.departure{display:grid;gap:8px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#f8fafc}
+.departure-head{display:flex;align-items:center;justify-content:space-between;font-size:14px}
+.departure-state{font-size:12px;font-weight:700;color:var(--muted);background:#eef0f3;border-radius:99px;padding:2px 9px}.departure-state.set{color:var(--green);background:#eaf2fe}
+.departure-fields{display:grid;grid-template-columns:3fr 2fr;gap:8px}.departure-fields label{display:grid;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.departure-fields input{width:100%;min-width:0;padding:8px 10px;border:1px solid #d8dce1;border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-size:14px}
+.departure-fields input:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+.departure-actions{display:flex;gap:6px}.departure-actions button{border:1px solid #d8dce1;border-radius:99px;background:#fff;color:#33373c;font-size:13px;font-weight:700;padding:5px 11px}
+.departure-actions button:hover:not(:disabled){background:#f4f5f7}.departure-actions button:disabled{color:#a3a9b1;background:#f4f5f7}
+.departure small{font-size:12px;line-height:1.5;color:var(--muted)}
